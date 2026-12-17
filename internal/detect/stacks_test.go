@@ -58,6 +58,17 @@ func TestStacks(t *testing.T) {
 		{"sveltekit static", files{"package.json": pkg(`"@sveltejs/kit":"2.0.0"`, ``), "svelte.config.js": "import adapter from '@sveltejs/adapter-static'"}, SvelteKitStatic, StaticPort, "npm", func(t *testing.T, r *Result) {
 			want(t, r.OutputDir, "build")
 		}},
+		{"sveltekit 3 node", files{"package.json": pkg(`"@sveltejs/kit":"3.2.0","@sveltejs/adapter-node":"6.0.2"`, `"build":"vite build"`),
+			"vite.config.ts": "import adapter from '@sveltejs/adapter-node';\nexport default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] });"}, SvelteKit, 3000, "npm", func(t *testing.T, r *Result) {
+			want(t, r.Hints.StartCmd, "node build")
+			if len(r.Notes) != 0 {
+				t.Fatal(r.Notes)
+			}
+		}},
+		{"sveltekit 3 static", files{"package.json": pkg(`"@sveltejs/kit":"3.2.0","@sveltejs/adapter-static":"4.0.0"`, `"build":"vite build"`),
+			"vite.config.ts": "import adapter from '@sveltejs/adapter-static';\nexport default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] });"}, SvelteKitStatic, StaticPort, "npm", func(t *testing.T, r *Result) {
+			want(t, r.OutputDir, "build")
+		}},
 		{"astro static", files{"package.json": pkg(`"astro":"5.0.0"`, `"build":"astro build"`), "astro.config.mjs": "export default {}"}, Astro, StaticPort, "npm", func(t *testing.T, r *Result) {
 			want(t, r.OutputDir, "dist")
 		}},

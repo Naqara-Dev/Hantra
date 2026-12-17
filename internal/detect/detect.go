@@ -271,6 +271,9 @@ func nodeFramework(p project, pkg *packageJSON, r *Result) bool {
 		h.StartCmd = "node .output/server/index.mjs"
 	case pkg.has("@sveltejs/kit"):
 		_, cfg := p.first("svelte.config.js", "svelte.config.mjs", "svelte.config.ts")
+		// SvelteKit 3 sets the adapter in the Vite config instead.
+		_, vcfg := p.first("vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.mts")
+		cfg = append(append(cfg, '\n'), vcfg...)
 		switch {
 		case bytes.Contains(cfg, []byte("adapter-static")):
 			r.Stack = SvelteKitStatic

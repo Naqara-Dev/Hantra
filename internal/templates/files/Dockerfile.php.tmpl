@@ -24,8 +24,8 @@ RUN rm -rf vendor \
  && composer install --no-dev --optimize-autoloader --prefer-dist --no-interaction --no-progress
 {{- end}}
 {{- if eq .Stack "laravel"}}
-RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
- && chown -R app:app storage bootstrap/cache
+RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache database \
+ && chown -R app:app storage bootstrap/cache database
 {{- end}}
 USER app
 EXPOSE {{.Port}}

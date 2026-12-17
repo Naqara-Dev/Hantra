@@ -12,10 +12,11 @@ ARG {{.}}
 ENV {{.}}=${{"{"}}{{.}}{{"}"}}
 {{- end}}
 RUN mix deps.get --only prod && mix deps.compile
+RUN mix compile
 {{- if .Assets}}
 RUN mix assets.deploy
 {{- end}}
-RUN mix compile && mix release --overwrite \
+RUN mix release --overwrite \
  && cp -r _build/prod/rel/{{.Entry}} /tmp/release
 
 FROM {{img "debian"}} AS runtime
