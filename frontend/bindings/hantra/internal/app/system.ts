@@ -13,6 +13,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as core$0 from "../core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as portal$0 from "../portal/models.js";
 
 /**
  * AnswerMCP is the user's answer to an assistant's request.
@@ -51,8 +54,37 @@ export function PickFolder(title: string): $CancellablePromise<string> {
     return $Call.ByID(3584284005, title);
 }
 
+/**
+ * PortalSignOutAll signs every browser out.
+ */
+export function PortalSignOutAll(): $CancellablePromise<void> {
+    return $Call.ByID(105842072);
+}
+
+/**
+ * PortalStatus reports the web portal for Settings.
+ */
+export function PortalStatus(): $CancellablePromise<portal$0.Status> {
+    return $Call.ByID(2312191276);
+}
+
 export function PullKamal(): $CancellablePromise<void> {
     return $Call.ByID(1437837159);
+}
+
+/**
+ * SetPortal turns the web portal on or off and sets who can reach it.
+ */
+export function SetPortal($in: portal$0.Input): $CancellablePromise<portal$0.Status> {
+    return $Call.ByID(1669491242, $in);
+}
+
+/**
+ * SetPortalPassword sets the password browsers sign in with. Every browser
+ * is signed out.
+ */
+export function SetPortalPassword(password: string): $CancellablePromise<void> {
+    return $Call.ByID(3244259463, password);
 }
 
 export function SetSetting(key: string, value: string): $CancellablePromise<void> {

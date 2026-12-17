@@ -9,3 +9,4 @@ frontend/node_modules
 .env.*
 *.sock
 frontend/.vite
+frontend/dist-portal

@@ -13,6 +13,7 @@ import (
 	"hantra/internal/core"
 	"hantra/internal/dockerx"
 	"hantra/internal/events"
+	"hantra/internal/portal"
 	"hantra/internal/sshx"
 	"hantra/internal/store"
 	"hantra/internal/vault"
@@ -38,21 +39,44 @@ func marshalError(err error) []byte {
 	return b
 }
 
-// Services returns every bound service.
-func Services(c *core.Core) []application.Service {
+// Bundle holds one instance of every service, shared by the desktop
+// window and the web portal.
+type Bundle struct {
+	System   *System
+	Vault    *Vault
+	Servers  *Servers
+	Projects *Projects
+	Deploys  *Deploys
+}
+
+// New creates the services. p may be nil when there is no portal.
+func New(c *core.Core, p *portal.Manager) *Bundle {
+	return &Bundle{System: &System{c: c, portal: p}, Vault: &Vault{c: c}, Servers: &Servers{c: c},
+		Projects: &Projects{c: c}, Deploys: &Deploys{c: c}}
+}
+
+// Services returns every service for Wails.
+func (b *Bundle) Services() []application.Service {
 	opts := application.ServiceOptions{MarshalError: marshalError}
 	return []application.Service{
-		application.NewServiceWithOptions(&System{c: c}, opts),
-		application.NewServiceWithOptions(&Vault{c: c}, opts),
-		application.NewServiceWithOptions(&Servers{c: c}, opts),
-		application.NewServiceWithOptions(&Projects{c: c}, opts),
-		application.NewServiceWithOptions(&Deploys{c: c}, opts),
+		application.NewServiceWithOptions(b.System, opts),
+		application.NewServiceWithOptions(b.Vault, opts),
+		application.NewServiceWithOptions(b.Servers, opts),
+		application.NewServiceWithOptions(b.Projects, opts),
+		application.NewServiceWithOptions(b.Deploys, opts),
 	}
+}
+
+// Receivers returns the same services by name for the web portal.
+func (b *Bundle) Receivers() map[string]any {
+	return map[string]any{"System": b.System, "Vault": b.Vault, "Servers": b.Servers, "Projects": b.Projects,
+		"Deploys": b.Deploys}
 }
 
 // System: status, settings, dialogs.
 type System struct {
 	c        *core.Core
+	portal   *portal.Manager
 	pullMu   sync.Mutex
 	pullStop context.CancelFunc
 }
@@ -82,6 +106,38 @@ func (s *System) AnswerMCP(id string, allow bool) { s.c.AnswerMCP(id, allow) }
 
 // OpenDocker launches Docker Desktop or OrbStack on the laptop.
 func (s *System) OpenDocker(ctx context.Context) error { return dockerx.Open(ctx) }
+
+// PortalStatus reports the web portal for Settings.
+func (s *System) PortalStatus() portal.Status {
+	if s.portal == nil {
+		return portal.Status{URLs: []string{}, Sessions: []portal.SessionInfo{}}
+	}
+	return s.portal.Status()
+}
+
+// SetPortal turns the web portal on or off and sets who can reach it.
+func (s *System) SetPortal(in portal.Input) (portal.Status, error) {
+	if s.portal == nil {
+		return portal.Status{}, apperr.New(apperr.PortalBlocked)
+	}
+	return s.portal.Configure(in)
+}
+
+// SetPortalPassword sets the password browsers sign in with. Every browser
+// is signed out.
+func (s *System) SetPortalPassword(password string) error {
+	if s.portal == nil {
+		return apperr.New(apperr.PortalBlocked)
+	}
+	return s.portal.SetPassword(password)
+}
+
+// PortalSignOutAll signs every browser out.
+func (s *System) PortalSignOutAll() {
+	if s.portal != nil {
+		s.portal.SignOutAll()
+	}
+}
 
 func (s *System) CancelPull() {
 	s.pullMu.Lock()
@@ -180,6 +236,11 @@ func (p *Projects) RevealSecret(targetID, key string) (string, error) {
 }
 func (p *Projects) ParseDotenv(path string) ([]core.DotenvEntry, error) {
 	return p.c.ParseDotenvFile(path)
+}
+
+// ParseDotenvText reads .env text pasted or uploaded in a browser.
+func (p *Projects) ParseDotenvText(text string) ([]core.DotenvEntry, error) {
+	return p.c.ParseDotenvText(text)
 }
 func (p *Projects) PreviewConfig(targetID string) (map[string]string, error) {
 	return p.c.PreviewConfig(targetID)

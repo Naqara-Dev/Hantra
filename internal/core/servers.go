@@ -25,6 +25,7 @@ type ServerInput struct {
 	User          string `json:"user"`
 	AuthMethod    string `json:"authMethod"` // generate | existing
 	KeyPath       string `json:"keyPath"`
+	KeyData       string `json:"keyData"` // key file contents, from a browser upload
 	KeyPassphrase string `json:"keyPassphrase"`
 	HostKey       string `json:"hostKey"` // confirmed by the user after ScanHostKey
 }
@@ -128,16 +129,12 @@ func (c *Core) CreateServer(ctx context.Context, in ServerInput) (*store.Server,
 	authType := "generated_key"
 	if in.AuthMethod == "existing" {
 		authType = "existing_key"
-		path, verr := validate.File("keyPath", in.KeyPath, 64*1024)
-		if verr != nil {
-			return nil, verr
+		data, rerr := readKey(in.KeyPath, in.KeyData)
+		if rerr != nil {
+			return nil, rerr
 		}
 		if len(in.KeyPassphrase) > 1024 {
 			return nil, validate.Fail("keyPassphrase", validate.TooLong, "max", "1024")
-		}
-		data, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return nil, apperr.Wrap(apperr.KeyInvalid, rerr)
 		}
 		kp, err = sshx.ImportKey(data, in.KeyPassphrase, comment)
 	} else {
@@ -386,4 +383,24 @@ func (c *Core) CheckDNS(ctx context.Context, domain, serverHost string) error {
 	}
 	found := strings.Join(got, ", ")
 	return apperr.New(apperr.DNSNotPointed, "domain", domain, "ip", ip, "found", found)
+}
+
+// readKey returns a private key from an uploaded file's contents or, on the
+// computer itself, from a path.
+func readKey(path, data string) ([]byte, error) {
+	if data != "" {
+		if len(data) > 64*1024 {
+			return nil, validate.Fail("keyPath", validate.TooLong, "max", "65536")
+		}
+		return []byte(data), nil
+	}
+	p, err := validate.File("keyPath", path, 64*1024)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.KeyInvalid, err)
+	}
+	return b, nil
 }

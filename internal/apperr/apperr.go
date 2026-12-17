@@ -36,6 +36,8 @@ const (
 	KeyInvalid          Code = "KEY_INVALID"
 	ConfigForeign       Code = "CONFIG_FOREIGN"
 	ConfigEdited        Code = "CONFIG_EDITED"
+	ConfigLink          Code = "CONFIG_LINK"   // params: path; a link where Hantra writes
+	ServiceTaken        Code = "SERVICE_TAKEN" // params: service; another Kamal app on the server uses it
 	GitAuthFailed       Code = "GIT_AUTH_FAILED"
 	GitFailed           Code = "GIT_FAILED"
 	GitUnreachable      Code = "GIT_UNREACHABLE"
@@ -51,6 +53,14 @@ const (
 	ServerNotReady      Code = "SERVER_NOT_READY"
 	FolderMissing       Code = "FOLDER_MISSING"
 	Unknown             Code = "UNKNOWN"
+
+	// Web portal
+	PortalSignIn      Code = "PORTAL_SIGN_IN"      // no session, or it expired
+	PortalBadPassword Code = "PORTAL_BAD_PASSWORD" // wrong portal password
+	PortalThrottled   Code = "PORTAL_THROTTLED"    // too many attempts; params: seconds
+	PortalBlocked     Code = "PORTAL_BLOCKED"      // only available on the computer itself
+	PortalPortBusy    Code = "PORTAL_PORT_BUSY"    // params: port
+	PortalNoPassword  Code = "PORTAL_NO_PASSWORD"  // set a password before turning it on
 )
 
 // Error is serialised to JSON and arrives in the frontend as error.cause.

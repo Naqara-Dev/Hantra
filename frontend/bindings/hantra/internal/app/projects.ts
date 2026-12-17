@@ -74,6 +74,13 @@ export function ParseDotenv(path: string): $CancellablePromise<core$0.DotenvEntr
     return $Call.ByID(269190446, path);
 }
 
+/**
+ * ParseDotenvText reads .env text pasted or uploaded in a browser.
+ */
+export function ParseDotenvText(text: string): $CancellablePromise<core$0.DotenvEntry[] | null> {
+    return $Call.ByID(2489490573, text);
+}
+
 export function PreviewConfig(targetID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(302088589, targetID);
 }
