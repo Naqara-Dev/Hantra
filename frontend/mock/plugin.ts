@@ -44,7 +44,8 @@ function shim(root: string, name: string, runtime: string, backend: string): Plu
       const names = [...src.matchAll(/^export function (\w+)/gm)].map((m) => m[1])
       const service = svc[0].toUpperCase() + svc.slice(1)
       return [
-        `import { call } from '${resolve(root, backend)}'`,
+        // Forward slashes and a quoted string, so Windows paths stay intact.
+        `import { call } from ${JSON.stringify(resolve(root, backend).replaceAll('\\', '/'))}`,
         ...names.map((n) => `export function ${n}(...a) { return call('${service}.${n}', a) }`),
       ].join('\n')
     },

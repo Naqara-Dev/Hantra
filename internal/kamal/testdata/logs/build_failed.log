@@ -1,0 +1,3 @@
+Build and push app image...
+ DEBUG [1a2b] 	#12 ERROR: process "/bin/sh -c pnpm run build" did not complete successfully: exit code: 1
+ERROR: failed to solve: process "/bin/sh -c pnpm run build" did not complete successfully: exit code: 1

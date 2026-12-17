@@ -10,3 +10,7 @@ frontend/node_modules
 *.sock
 frontend/.vite
 frontend/dist-portal
+
+# test fixtures
+!internal/kamal/testdata/**/*.log
+!testdata/fixtures/**/.env
