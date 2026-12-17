@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Hantra
+Comment=Build locally. Deliver anywhere.
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/hantra %u
+Terminal=false
+Type=Application
+Icon=hantra
+Categories=Utility;
+StartupWMClass=hantra
+
+ 

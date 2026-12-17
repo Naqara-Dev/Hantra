@@ -1,0 +1,11 @@
+.task
+.wails
+bin
+frontend/dist
+frontend/node_modules
+.DS_Store
+*.log
+.env
+.env.*
+*.sock
+frontend/.vite
