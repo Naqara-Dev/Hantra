@@ -66,4 +66,8 @@
   .state .small { color: var(--ink-2); }
   .warn { color: var(--warn); }
   .when { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 760px) {
+    .srv { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 8px; }
+    .srv > :nth-child(n + 2):not(.state) { display: none; }
+  }
 </style>

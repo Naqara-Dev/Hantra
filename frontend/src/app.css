@@ -253,3 +253,10 @@ code, .mono { font-family: var(--mono); font-size: 0.93em; letter-spacing: -0.01
 .wizard li { padding-top: 10px; border-top: 2px solid var(--line); }
 .wizard .current { color: var(--ink); border-top-color: var(--ink); }
 .wizard .done { color: var(--muted); border-top-color: var(--ink-2); }
+
+/* Phones (the web portal): tighter pages, headers that wrap. */
+@media (max-width: 760px) {
+  .page { padding: 22px 16px 64px; }
+  .page-head { flex-wrap: wrap; align-items: center; gap: 12px; }
+  .page-head .titles { flex: 1 1 calc(100% - 64px); }
+}

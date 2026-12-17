@@ -83,4 +83,9 @@
   .acts { display: flex; gap: 6px; justify-content: flex-end; }
   .err { color: var(--bad); padding-left: 126px; }
   .log { margin-top: 6px; }
+  @media (max-width: 760px) {
+    .run { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; }
+    .when { grid-column: 2; }
+    .acts { grid-column: 1 / -1; justify-content: flex-start; }
+  }
 </style>

@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { isPortal, chooseFile } from '../portal.svelte'
   import { onMount } from 'svelte'
   import { Projects, System, toAppError, type AppError, type GitCredential } from '../api'
   import { t, tk, fmtRelative } from '../i18n.svelte'
@@ -64,6 +65,7 @@
     keySource = 'generate'
     showAdvanced = false
     form = { name: '', host: 'github.com', username: 'x-access-token', token: '', caCert: '', keyPath: '', keyPassphrase: '' }
+    keyData = ''
     open = true
   }
 
@@ -80,7 +82,20 @@
     form.host = hosting === 'cloud' ? preset.host : ''
   }
 
+  let keyData = ''
   async function pickKey() {
+    if (isPortal) {
+      try {
+        const f = await chooseFile(64 * 1024)
+        if (f) {
+          form.keyPath = f.name
+          keyData = f.text
+        }
+      } catch (e) {
+        err = toAppError(e)
+      }
+      return
+    }
     const p = await System.PickFile(t('addServer.pickKey'))
     if (p) form.keyPath = p
   }
@@ -94,7 +109,7 @@
         open = false
         toasts.push(t('git.saved'))
       } else {
-        created = await Projects.CreateGitKey({ name: form.name, provider, host: form.host, keyPath: keySource === 'import' ? form.keyPath : '', keyPassphrase: form.keyPassphrase })
+        created = await Projects.CreateGitKey({ name: form.name, provider, host: form.host, keyPath: keySource === 'import' && !isPortal ? form.keyPath : '', keyData: keySource === 'import' ? keyData : '', keyPassphrase: form.keyPassphrase })
         if (keySource === 'import') {
           open = false
           toasts.push(t('git.saved'))

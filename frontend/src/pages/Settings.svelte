@@ -10,6 +10,8 @@
   import GitAccess from '../lib/components/GitAccess.svelte'
   import Logo from '../lib/components/Logo.svelte'
   import CopyField from '../lib/components/CopyField.svelte'
+  import PortalSettings from '../lib/components/PortalSettings.svelte'
+  import { isPortal } from '../lib/portal.svelte'
 
   let err = $state<AppError | null>(null)
   let git: GitAccess | undefined = $state()
@@ -30,7 +32,8 @@
   let mcpClient = $state('claude')
   onMount(async () => {
     version = await System.AppVersion()
-    mcp = await System.MCPStatus()
+    // Assistant access and the portal belong to the computer itself.
+    if (!isPortal) mcp = await System.MCPStatus()
   })
 
   async function setMcp(key: string, value: string) {
@@ -101,6 +104,8 @@
       {/if}
     </div>
   {/if}
+
+  {#if !isPortal}<PortalSettings />{/if}
 
   <div class="section">
     <div class="section-head">

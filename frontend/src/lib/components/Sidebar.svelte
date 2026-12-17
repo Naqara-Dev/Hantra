@@ -5,6 +5,7 @@
   import { Vault } from '../api'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
+  import { isPortal, signOut } from '../portal.svelte'
 
   const items: { id: 'projects' | 'servers' | 'vault' | 'history' | 'settings'; icon: string; label: MessageKey }[] = [
     { id: 'projects', icon: 'projects', label: 'nav.projects' },
@@ -67,6 +68,12 @@
       <Icon name="settings" size={16} />
       <span>{t('nav.settings')}</span>
     </button>
+    {#if isPortal}
+      <button class="item" onclick={signOut}>
+        <Icon name="logout" size={16} />
+        <span>{t('portal.signOut')}</span>
+      </button>
+    {/if}
   </div>
 </nav>
 
@@ -91,4 +98,16 @@
   .sys:hover .hint { opacity: 1; }
   .settings { margin-top: 2px; }
   .spin { width: 12px; height: 12px; }
+
+  /* Phones: one bar on top, icons only. Labels stay for screen readers. */
+  @media (max-width: 760px) {
+    .side, .side.mac { flex-direction: row; align-items: center; gap: 4px; padding: 8px 10px; overflow-x: auto; }
+    .brand { padding: 0 8px 0 2px; }
+    .brand span, .item span, .sys .txt, .hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    ul, .system { flex-direction: row; gap: 2px; }
+    .system { border-top: 0; padding-top: 0; }
+    .item { width: 36px; height: 36px; justify-content: center; padding: 0; }
+    .sys { height: 36px; padding: 0 10px; }
+    .settings { margin-top: 0; }
+  }
 </style>

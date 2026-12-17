@@ -2,6 +2,7 @@
 // Add ?fresh to the URL to start from onboarding, ?fail to make deploys fail,
 // ?theme=light to force the light theme.
 import { Events } from './runtime'
+import { image as validateImage } from '../lib/validate'
 
 const now = Date.now()
 const min = 60_000
@@ -76,9 +77,10 @@ function sampleLog(version: string, failed = false) {
 if (!fresh) {
   const p1 = { id: 'p1', name: 'Coffee Shop', sourceType: 'local', localPath: '~/projects/coffee-shop', gitUrl: '', gitBranch: '', gitCredRef: '', framework: 'nextjs', packageManager: 'pnpm', appPort: 3000, healthcheckPath: '/', dockerfileMode: 'generated', createdAt: now - 20 * 86400_000, target: target('t1', 's1', 'coffee-shop', 'shop.example.com', '8c1f2ab'), serverName: 'Production', serverHost: '203.0.113.24', lastRun: null, url: 'https://shop.example.com', dir: '~/projects/coffee-shop', folderOk: true }
   const p2 = { id: 'p2', name: 'Docs', sourceType: 'git', localPath: '', gitUrl: 'https://github.com/acme/docs.git', gitBranch: 'main', gitCredRef: 'g1', framework: 'vite', packageManager: 'npm', appPort: 8080, healthcheckPath: '/', dockerfileMode: 'generated', createdAt: now - 9 * 86400_000, target: target('t2', 's1', 'docs', 'docs.example.com', '41d9e07'), serverName: 'Production', serverHost: '203.0.113.24', lastRun: null, url: 'https://docs.example.com', dir: '', folderOk: true }
+  const p4 = { id: 'p4', name: 'Automations', sourceType: 'image', localPath: '', image: 'n8nio/n8n:1.80.0', gitUrl: '', gitBranch: '', gitCredRef: '', framework: 'image', packageManager: '', appPort: 5678, healthcheckPath: '/healthz', dockerfileMode: 'generated', createdAt: now - 1 * 86400_000, target: target('t4', 's2', 'automations', 'flows.example.com', '20261201090000'), serverName: 'Staging', serverHost: '198.51.100.7', lastRun: null, url: 'https://flows.example.com', dir: '', folderOk: true }
   const p3 = { id: 'p3', name: 'Checkout API', sourceType: 'local', localPath: '~/projects/checkout-api', gitUrl: '', gitBranch: '', gitCredRef: '', framework: 'node', packageManager: 'bun', appPort: 4000, healthcheckPath: '/health', dockerfileMode: 'generated', createdAt: now - 3 * 86400_000, target: target('t3', 's2', 'checkout-api', '', '', false), serverName: 'Staging', serverHost: '198.51.100.7', lastRun: null, url: '', dir: '~/projects/checkout-api', folderOk: true }
-  for (const p of [p1, p2, p3]) p.target.projectId = p.id
-  db.projects.push(p3, p2, p1)
+  for (const p of [p1, p2, p3, p4]) p.target.projectId = p.id
+  db.projects.push(p4, p3, p2, p1)
 
   const mk = (o: any) => ({ commitInfo: '', errorCode: '', errorParams: {}, stage: 'done', serverName: 'Production', ...o })
   addRun(mk({ id: 'r1', targetId: 't1', projectId: 'p1', projectName: 'Coffee Shop', kind: 'setup', version: 'f02a9c1', status: 'success', stages: stagesDone(now - 9 * 86400_000), startedAt: now - 9 * 86400_000, finishedAt: now - 9 * 86400_000 + 312_000 }))
@@ -193,10 +195,42 @@ function startRun(targetId: string, kind: string, version?: string) {
   return run.id
 }
 
+const portal = {
+  enabled: new URLSearchParams(location.search).has('portalon'),
+  reach: 'network', port: 7420, hosts: '', hasPassword: new URLSearchParams(location.search).has('portalon'),
+  sessions: [
+    { id: 'a1b2c3d4', ip: '192.168.1.23', agent: 'Safari · iPhone', created: now - 3 * 3600_000, seen: now - 2 * min },
+    { id: 'e5f6a7b8', ip: '100.101.7.12', agent: 'Chrome · Windows', created: now - 26 * 3600_000, seen: now - 50 * min },
+  ] as any[],
+}
+function portalStatus() {
+  const on = portal.enabled
+  const scheme = portal.reach === 'network' ? 'https' : 'http'
+  const urls = !on ? [] : portal.reach === 'network'
+    ? [`${scheme}://192.168.1.5:${portal.port}`, `${scheme}://100.88.12.4:${portal.port}`]
+    : [`http://localhost:${portal.port}`]
+  return { ...portal, running: on, urls, error: '', headless: false, sessions: on ? portal.sessions : [],
+    fingerprint: on && portal.reach === 'network' ? '3F:A9:12:C4:7E:0B:55:D1:9A:6C:E2:48:B3:10:7F:C9:24:8D:EE:61:05:9B:3A:C7:70:12:4F:D8:B6:2E:91:AC' : '' }
+}
+
 const handlers: Record<string, (...a: any[]) => unknown> = {
   'System.AppVersion': () => '0.1.0-dev',
   'System.Settings': () => ({ ...db.settings }),
-  'System.MCPStatus': () => ({ level: mcp.level, confirm: mcp.confirm, listening: mcp.level !== 'off', command: '/Applications/Hantra.app/Contents/MacOS/Hantra' }),
+  'System.MCPStatus': () => ({ level: mcp.level, confirm: mcp.confirm, listening: mcp.level !== 'off', command: '/Applications/Hantra.app/Contents/MacOS/hantra' }),
+  'System.PortalStatus': () => portalStatus(),
+  'System.SetPortal': (inp: any) => {
+    if (inp.port < 1024 || inp.port > 65535) throw invalid('port', 'range', { min: '1024', max: '65535' })
+    if (inp.enabled && !portal.hasPassword) throw appError('PORTAL_NO_PASSWORD', {})
+    if (inp.enabled && inp.port === 8080) throw appError('PORTAL_PORT_BUSY', { port: '8080' })
+    Object.assign(portal, { enabled: inp.enabled, reach: inp.reach, port: inp.port, hosts: inp.hosts })
+    return portalStatus()
+  },
+  'System.SetPortalPassword': (pw: string) => {
+    if ([...pw].length < 10) throw invalid('password', 'tooShort', { min: '10' })
+    portal.hasPassword = true
+    portal.sessions = []
+  },
+  'System.PortalSignOutAll': () => void (portal.sessions = []),
   'System.AnswerMCP': (_id: string, allow: boolean) => {
     if (allow) setTimeout(() => Events.Emit('mcp:started', { runId: db.runs[0]?.id ?? '', client: 'Claude Code', action: 'deploy', project: 'Coffee Shop' }), 300)
   },
@@ -281,9 +315,15 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const p = db.projects.find((x) => x.id === pid)
     return p ? projectView(p) : null
   },
-  'Projects.InspectFolder': async () => {
+  'Projects.InspectFolder': async (path: string) => {
     await wait(400)
-    return { pendingId: '', detect: { framework: 'nextjs', packageManager: 'pnpm', port: 3000, hasDockerfile: false, standalone: false, outDir: '', nodeVersion: '', notes: [] }, version: { version: '8c1f2ab', dirty: true, commit: '8c1f2ab', message: 'Fix checkout health route' }, branches: [], existing: null }
+    if (!path?.trim()) throw invalid('localPath', 'required')
+    if (!path.startsWith('/') && !path.startsWith('~')) throw invalid('localPath', 'format')
+    const py = /py|django|api/i.test(path)
+    const detect = py
+      ? { framework: 'django', stack: 'django', language: 'python', packageManager: '', appPort: 8000, hasDockerfile: false, nextStandalone: false, hasBuildScript: false, outputDir: '', name: 'blog', isGitRepo: true, healthPath: '', notes: [] }
+      : { framework: 'sveltekit', stack: 'sveltekit', language: 'node', packageManager: 'pnpm', appPort: 3000, hasDockerfile: false, nextStandalone: false, hasBuildScript: true, outputDir: '', name: 'coffee-shop', isGitRepo: true, healthPath: '', notes: ['needsAdapterNode'] }
+    return { pendingId: '', detect, version: { version: '8c1f2ab', dirty: true, commit: '8c1f2ab', message: 'Fix checkout health route' }, branches: [], existing: null }
   },
   'Projects.InspectGit': async (url: string, _branch: string, credID: string) => {
     url = url ?? ''
@@ -295,13 +335,18 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     if (cred && ssh && cred.kind === 'token') throw invalid('gitCredRef', 'credKind')
     if (/notfound/.test(url)) throw appError('GIT_REPO_NOT_FOUND', { host: new URL(url.startsWith('http') ? url : 'https://x').host })
     await wait(1200)
-    return { pendingId: 'pend1', detect: { framework: 'vite', packageManager: 'npm', port: 8080, hasDockerfile: false }, version: { version: '41d9e07' }, branches: ['main', 'develop'], existing: null }
+    return { pendingId: 'pend1', detect: { framework: 'dockerfile', stack: 'go', language: 'go', packageManager: '', appPort: 8080, hasDockerfile: true, name: 'docs', healthPath: '', notes: [] }, version: { version: '41d9e07' }, branches: ['main', 'develop'], existing: null }
   },
   'Projects.GitBranches': async () => ['main', 'develop', 'release/1.2'],
   'Projects.Create': (inp: any) => {
     const pid = id()
     const tid = id()
     const s = db.servers.find((x) => x.id === inp.serverId)
+    if (inp.sourceType === 'image') {
+      const issue = validateImage(inp.image ?? '')
+      if (issue) throw invalid('image', issue.reason, issue.params ?? {})
+      Object.assign(inp, { framework: 'image', packageManager: '', dockerfileMode: 'generated' })
+    }
     const p = { ...inp, id: pid, createdAt: Date.now(), target: inp.serverId ? { ...target(tid, inp.serverId, inp.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), inp.domain, '', false), projectId: pid } : null, serverName: s?.name ?? '', serverHost: s?.host ?? '', lastRun: null, url: inp.domain ? `https://${inp.domain}` : s ? `http://${s.host}` : '', dir: inp.localPath, folderOk: true }
     db.projects.unshift(p)
     return projectView(p)
@@ -329,6 +374,11 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     { key: 'NODE_ENV', value: 'production', isSecret: false },
     { key: 'REDIS_URL', value: 'redis://10.0.0.5:6379', isSecret: true },
   ],
+  'Projects.ParseDotenvText': (text: string) =>
+    text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && l.includes('=')).map((l) => {
+      const key = l.slice(0, l.indexOf('=')).replace(/^export\s+/, '').trim()
+      return { key, value: l.slice(l.indexOf('=') + 1).trim(), isSecret: /SECRET|TOKEN|PASSWORD|KEY|DATABASE_URL/.test(key) }
+    }),
   'Projects.PreviewConfig': () => ({}),
   'Projects.GitCredentials': () => db.git,
   'Projects.CreateGitToken': (inp: any) => {
@@ -369,7 +419,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       bad ? { key: 'laptopDocker', state: 'fail', code: 'DOCKER_NOT_RUNNING', note: '', fix: 'openDocker', params: {} } : ok('laptopDocker', { version: '28.5.1' }),
       bad ? { key: 'kamalImage', state: 'skip', code: '', note: '', fix: '', params: {} } : ok('kamalImage', { image: db.settings.kamalImage }),
       ok('vault'),
-      ok('source', { path: p?.localPath ?? '' }, p?.sourceType === 'git' ? 'git' : 'local'),
+      ok('source', { path: p?.localPath ?? '', image: p?.image ?? '' }, p?.sourceType ?? 'local'),
       ok('files'),
       ok('server', { server: p?.serverName ?? '', host: p?.serverHost ?? '' }),
       bad ? { key: 'serverDocker', state: 'fail', code: 'REMOTE_DOCKER_MISSING', note: 'noGroup', fix: '', params: { user: 'deploy' } } : ok('serverDocker', { version: '28.5.1' }),

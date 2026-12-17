@@ -18,19 +18,37 @@
   import VaultPage from './pages/Vault.svelte'
   import History from './pages/History.svelte'
   import Settings from './pages/Settings.svelte'
+  import PortalLogin from './pages/PortalLogin.svelte'
+  import { isPortal, portalState, checkSession } from './lib/portal.svelte'
 
   // The splash stays long enough for its animation to read, never longer
   // than loading takes.
   let minShown = $state(false)
-  onMount(() => {
+  let started = false
+  async function start() {
+    if (isPortal) {
+      await checkSession()
+      if (!portalState.signedIn) return
+    }
+    started = true
     runs.start()
     app.init()
+  }
+  // Signed in from the login screen. After a session ran out mid use, a
+  // reload brings every screen back with fresh data.
+  function signedIn() {
+    if (started) location.reload()
+    else start()
+  }
+  onMount(() => {
+    start()
     // Mock screenshots (?shot) skip the splash.
     const skip = import.meta.env.MODE === 'mock' && new URLSearchParams(location.search).has('shot')
     const t = setTimeout(() => (minShown = true), skip ? 0 : 1100)
     return () => clearTimeout(t)
   })
-  const booting = $derived(!app.ready || !minShown)
+  const needLogin = $derived(isPortal && portalState.checked && !portalState.signedIn)
+  const booting = $derived(isPortal && !portalState.checked ? true : !needLogin && (!app.ready || !minShown))
 
   const route = $derived(router.route)
   const showOnboarding = $derived(app.ready && (!app.settings?.onboarded || !app.status?.vault.initialized))
@@ -39,12 +57,14 @@
 {#if booting}
   <Splash />
 {/if}
-{#if !app.ready}
+{#if needLogin}
+  <PortalLogin onsignedin={signedIn} />
+{:else if !app.ready}
   <div class="boot"></div>
 {:else if showOnboarding}
   <Onboarding />
 {:else}
-  <div class="shell">
+  <div class="shell" class:portal={isPortal}>
     <Sidebar />
     <main id="main">
       <div class="drag" aria-hidden="true"></div>
@@ -71,5 +91,10 @@
   .boot { height: 100%; background: var(--bg); }
   .shell { display: grid; grid-template-columns: 224px 1fr; height: 100%; }
   main { position: relative; overflow: auto; background: var(--bg); border-left: 1px solid var(--line); }
+  /* Phones: the sidebar becomes a bar on top. */
+  @media (max-width: 760px) {
+    .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    main { border-left: 0; border-top: 1px solid var(--line); }
+  }
   .drag { position: sticky; top: 0; height: 28px; margin-bottom: -28px; z-index: 5; --wails-draggable: drag; }
 </style>

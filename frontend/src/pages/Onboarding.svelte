@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPortal } from '../lib/portal.svelte'
   import { onMount } from 'svelte'
   import { Events } from '@wailsio/runtime'
   import { System, Vault, toAppError, type AppError, type PullProgress } from '../lib/api'
@@ -14,7 +15,8 @@
   const index = $derived(steps.indexOf(step))
 
   let checking = $state(false)
-  let vaultMode = $state<'keychain' | 'passphrase'>('keychain')
+  // A server usually has no keychain, so the browser setup starts with a passphrase.
+  let vaultMode = $state<'keychain' | 'passphrase'>(isPortal ? 'passphrase' : 'keychain')
   let pass1 = $state('')
   let pass2 = $state('')
   let vaultErr = $state<AppError | null>(null)

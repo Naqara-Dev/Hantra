@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPortal, chooseFile } from '../lib/portal.svelte'
   import { Servers, System, toAppError, type AppError, type HostKeyInfo, type Server } from '../lib/api'
   import { router } from '../lib/stores/router.svelte'
   import { t, tk } from '../lib/i18n.svelte'
@@ -60,7 +61,7 @@
     run(async () => {
       server = await Servers.Create({
         name: name.trim() || host.trim(), host: host.trim(), port: Number(port), user: user.trim() || 'root',
-        authMethod: method, keyPath, keyPassphrase: keyPass, hostKey: hostKey!.key,
+        authMethod: method, keyPath: isPortal ? '' : keyPath, keyData, keyPassphrase: keyPass, hostKey: hostKey!.key,
       })
       keyPass = ''
       if (server!.keyInstalled) step = 'done'
@@ -84,7 +85,21 @@
       step = 'done'
     })
 
+  let keyData = ''
   async function pickKey() {
+    if (isPortal) {
+      try {
+        const f = await chooseFile(64 * 1024)
+        if (f) {
+          keyPath = f.name
+          keyData = f.text
+          needPass = false
+        }
+      } catch (e) {
+        err = toAppError(e)
+      }
+      return
+    }
     const p = await System.PickFile(t('addServer.pickKey'))
     if (p) {
       keyPath = p

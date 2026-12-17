@@ -1,12 +1,14 @@
 import { Events } from '@wailsio/runtime'
 import { System, Vault, type Settings, type SystemStatus } from '../api'
 import { i18n, type Locale } from '../i18n.svelte'
+import { isPortal } from '../portal.svelte'
 
 const state = $state<{ settings: Settings | null; status: SystemStatus | null; ready: boolean; isMac: boolean }>({
   settings: null,
   status: null,
   ready: false,
-  isMac: navigator.userAgent.includes('Mac'),
+  // The Mac title bar inset only exists in the desktop window.
+  isMac: !isPortal && navigator.userAgent.includes('Mac'),
 })
 
 let media: MediaQueryList | null = null

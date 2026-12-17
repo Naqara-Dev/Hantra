@@ -23,6 +23,7 @@
 
   function source(p: ProjectView) {
     if (p.sourceType === 'git') return p.gitUrl.replace(/^https?:\/\//, '').replace(/\.git$/, '')
+    if (p.sourceType === 'image') return p.image
     const parts = p.localPath.split(/[\\/]/)
     return parts.slice(-2).join('/')
   }
@@ -57,7 +58,7 @@
             </div>
           </div>
           <div class="route" aria-label={t('projects.destination')}>
-            <Icon name={p.sourceType === 'git' ? 'branch' : 'laptop'} size={15} />
+            <Icon name={p.sourceType === 'git' ? 'branch' : p.sourceType === 'image' ? 'box' : 'laptop'} size={15} />
             <span class="line" class:live={status === 'running'} class:delivered={p.target?.setupDone}></span>
             <Icon name="server" size={15} />
             <span class="dest">
@@ -108,4 +109,10 @@
   .dest > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { display: flex; flex-direction: column; gap: 2px; }
   .act { display: flex; gap: 6px; justify-content: flex-end; }
+  @media (max-width: 760px) {
+    .proj { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 8px; }
+    .route { display: none; }
+    .state { grid-column: 1; grid-row: 2; padding-left: 44px; }
+    .act { grid-column: 2; grid-row: 1 / span 2; }
+  }
 </style>

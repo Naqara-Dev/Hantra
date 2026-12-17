@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPortal, chooseFile } from '../../lib/portal.svelte'
   import { onMount } from 'svelte'
   import { Projects, System, toAppError, type AppError } from '../../lib/api'
   import { t, tk } from '../../lib/i18n.svelte'
@@ -94,10 +95,17 @@
   }
 
   async function importFile() {
-    const path = await System.PickFile(t('env.importFile'))
-    if (!path) return
     try {
-      const entries = (await Projects.ParseDotenv(path)) ?? []
+      let entries
+      if (isPortal) {
+        const f = await chooseFile(1 << 20)
+        if (!f) return
+        entries = (await Projects.ParseDotenvText(f.text)) ?? []
+      } else {
+        const path = await System.PickFile(t('env.importFile'))
+        if (!path) return
+        entries = (await Projects.ParseDotenv(path)) ?? []
+      }
       if (mode !== 'table' && current) rows = current
       for (const e of entries) {
         const i = rows.findIndex((r) => r.key === e.key)
@@ -146,7 +154,7 @@
       {#each [0, 1, 2] as i (i)}<div class="skrow"><span class="sk" style="width: 22%"></span><span class="sk" style="width: {48 - i * 9}%"></span></div>{/each}
     </div>
   {:else if mode === 'table'}
-    <KeyValueEditor bind:this={editor} bind:rows onreveal={(key) => Projects.RevealSecret(targetId, key)} />
+    <KeyValueEditor bind:this={editor} bind:rows onreveal={isPortal ? undefined : (key) => Projects.RevealSecret(targetId, key)} />
   {:else}
     <div class="code" class:invalid={!!textIssue}>
       <textarea class="mono selectable" bind:value={text} spellcheck="false" autocomplete="off" wrap="off"

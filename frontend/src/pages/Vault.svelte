@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPortal } from '../lib/portal.svelte'
   import { onMount } from 'svelte'
   import { Vault, toAppError, type AppError, type VaultEntry } from '../lib/api'
   import { app } from '../lib/stores/app.svelte'
@@ -169,7 +170,9 @@
                 </div>
                 <span class="small muted when" title={fmtDate(e.updatedAt)}>{fmtRelative(e.updatedAt)}</span>
                 <div class="acts">
-                  {#if e.kind === 'env_secret' || e.kind === 'git_token'}
+                  {#if isPortal}
+                    <span class="small muted never" title={t('portal.revealHere')}>{t('vault.keyHidden')}</span>
+                  {:else if e.kind === 'env_secret' || e.kind === 'git_token'}
                     <button class="btn ghost icon sm" onclick={() => reveal(e)} aria-label={revealed[e.id] !== undefined ? t('secret.hide') : t('secret.show')}><Icon name={revealed[e.id] !== undefined ? 'eye-off' : 'eye'} size={15} /></button>
                     <button class="btn ghost icon sm" onclick={() => copy(e)} aria-label={t('common.copy')}><Icon name="copy" size={15} /></button>
                   {:else}

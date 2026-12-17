@@ -18,10 +18,10 @@
 </div>
 
 <style>
-  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); }
-  button { position: relative; border: 0; background: none; padding: 10px 0 12px; color: var(--muted); font-weight: 500; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  button { position: relative; border: 0; background: none; padding: 10px 0 12px; color: var(--muted); font-weight: 500; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; flex: none; }
   button:hover { color: var(--ink); }
   button[aria-selected='true'] { color: var(--ink); }
-  button[aria-selected='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ink); border-radius: 2px; }
+  button[aria-selected='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ink); border-radius: 2px; }
   .badge { font-size: 11.5px; padding: 0 6px; border-radius: 9px; background: var(--sunken); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 </style>

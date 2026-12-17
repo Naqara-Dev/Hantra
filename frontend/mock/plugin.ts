@@ -1,5 +1,6 @@
-// Vite plugin for `npm run dev:mock`: replaces the generated Wails bindings
-// and runtime with in-browser fakes so the UI can be developed without Go.
+// Vite plugins that swap the generated Wails bindings and runtime:
+//   mockBackend: in-browser fakes for `npm run dev:mock`, no Go needed.
+//   portalBackend: HTTP calls to Hantra's web portal for the browser build.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
@@ -7,11 +8,19 @@ import type { Plugin } from 'vite'
 const BINDING = /bindings\/hantra\/internal\/app\/(\w+)(\.ts|\.js)?$/
 
 export function mockBackend(root: string): Plugin {
+  return shim(root, 'hantra-mock-backend', 'src/mock/runtime.ts', 'src/mock/backend.ts')
+}
+
+export function portalBackend(root: string): Plugin {
+  return shim(root, 'hantra-portal-backend', 'src/portal/runtime.ts', 'src/portal/client.ts')
+}
+
+function shim(root: string, name: string, runtime: string, backend: string): Plugin {
   return {
-    name: 'hantra-mock-backend',
+    name,
     enforce: 'pre',
     resolveId(source) {
-      if (source === '@wailsio/runtime') return resolve(root, 'src/mock/runtime.ts')
+      if (source === '@wailsio/runtime') return resolve(root, runtime)
       const m = source.match(BINDING)
       if (m) return `\0mock-binding:${m[1]}`
     },
@@ -35,7 +44,7 @@ export function mockBackend(root: string): Plugin {
       const names = [...src.matchAll(/^export function (\w+)/gm)].map((m) => m[1])
       const service = svc[0].toUpperCase() + svc.slice(1)
       return [
-        `import { call } from '${resolve(root, 'src/mock/backend.ts')}'`,
+        `import { call } from '${resolve(root, backend)}'`,
         ...names.map((n) => `export function ${n}(...a) { return call('${service}.${n}', a) }`),
       ].join('\n')
     },
