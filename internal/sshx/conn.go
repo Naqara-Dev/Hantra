@@ -1,0 +1,212 @@
+package sshx
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"hantra/internal/apperr"
+)
+
+type Target struct {
+	Host string
+	Port int
+	User string
+	// HostKey is the pinned host key in authorized_keys format. When empty
+	// the connection fails with HOST_KEY_UNKNOWN carrying the fingerprint.
+	HostKey  string
+	Signer   ssh.Signer
+	Password string
+}
+
+func (t Target) addr() string {
+	port := t.Port
+	if port == 0 {
+		port = 22
+	}
+	return net.JoinHostPort(t.Host, strconv.Itoa(port))
+}
+
+// HostKeyInfo is what the UI shows for trust on first use.
+type HostKeyInfo struct {
+	Key         string `json:"key"`
+	Fingerprint string `json:"fingerprint"`
+	Algorithm   string `json:"algorithm"`
+}
+
+var errScanDone = errors.New("scan done")
+
+// ScanHostKey connects just long enough to read the server's host key.
+func ScanHostKey(ctx context.Context, host string, port int) (*HostKeyInfo, error) {
+	var info *HostKeyInfo
+	cfg := &ssh.ClientConfig{
+		User: "hantra-probe",
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			info = keyInfo(key)
+			return errScanDone
+		},
+		Timeout: 10 * time.Second,
+	}
+	conn, err := dialTCP(ctx, Target{Host: host, Port: port}.addr())
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	_, _, _, err = ssh.NewClientConn(conn, Target{Host: host, Port: port}.addr(), cfg)
+	if info != nil {
+		return info, nil
+	}
+	return nil, classify(err, host)
+}
+
+func keyInfo(key ssh.PublicKey) *HostKeyInfo {
+	return &HostKeyInfo{
+		Key:         strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))),
+		Fingerprint: ssh.FingerprintSHA256(key),
+		Algorithm:   key.Type(),
+	}
+}
+
+func dialTCP(ctx context.Context, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: 10 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		host, _, _ := net.SplitHostPort(addr)
+		return nil, classify(err, host)
+	}
+	return conn, nil
+}
+
+// Dial opens an SSH client, verifying the pinned host key.
+func Dial(ctx context.Context, t Target) (*ssh.Client, error) {
+	var auths []ssh.AuthMethod
+	if t.Signer != nil {
+		auths = append(auths, ssh.PublicKeys(t.Signer))
+	}
+	if t.Password != "" {
+		pw := t.Password
+		auths = append(auths, ssh.Password(pw), ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
+			out := make([]string, len(qs))
+			for i := range qs {
+				out[i] = pw
+			}
+			return out, nil
+		}))
+	}
+	var hostErr error
+	cfg := &ssh.ClientConfig{
+		User: t.User,
+		Auth: auths,
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			info := keyInfo(key)
+			if t.HostKey == "" {
+				hostErr = apperr.New(apperr.HostKeyUnknown, "fingerprint", info.Fingerprint, "key", info.Key)
+				return hostErr
+			}
+			pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.HostKey))
+			if err != nil || !bytes.Equal(pinned.Marshal(), key.Marshal()) {
+				hostErr = apperr.New(apperr.HostKeyChanged, "fingerprint", info.Fingerprint, "key", info.Key, "host", t.Host)
+				return hostErr
+			}
+			return nil
+		},
+		Timeout: 15 * time.Second,
+	}
+	if t.HostKey != "" {
+		if pinned, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.HostKey)); err == nil {
+			cfg.HostKeyAlgorithms = []string{pinned.Type()}
+			if pinned.Type() == ssh.KeyAlgoRSA {
+				cfg.HostKeyAlgorithms = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+			}
+		}
+	}
+	conn, err := dialTCP(ctx, t.addr())
+	if err != nil {
+		return nil, err
+	}
+	c, chans, reqs, err := ssh.NewClientConn(conn, t.addr(), cfg)
+	if err != nil {
+		conn.Close()
+		if hostErr != nil {
+			return nil, hostErr
+		}
+		return nil, classify(err, t.Host)
+	}
+	return ssh.NewClient(c, chans, reqs), nil
+}
+
+func classify(err error, host string) error {
+	if err == nil {
+		return nil
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) {
+		return ae
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "unable to authenticate"), strings.Contains(msg, "no supported methods remain"):
+		return apperr.Wrap(apperr.SSHAuthFailed, err, "host", host)
+	default:
+		return apperr.Wrap(apperr.SSHUnreachable, err, "host", host)
+	}
+}
+
+// Run executes a command and returns stdout. stderr is included in the
+// error on failure.
+func Run(c *ssh.Client, cmd string) (string, error) {
+	sess, err := c.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer sess.Close()
+	var out, errb bytes.Buffer
+	sess.Stdout, sess.Stderr = &out, &errb
+	if err := sess.Run(cmd); err != nil {
+		return out.String(), fmt.Errorf("%w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	return out.String(), nil
+}
+
+func validKeyLine(line string) bool {
+	if strings.ContainsAny(line, "'\"\n\\`$") {
+		return false
+	}
+	parts := strings.Fields(line)
+	if len(parts) < 2 {
+		return false
+	}
+	_, err := base64.StdEncoding.DecodeString(parts[1])
+	return err == nil
+}
+
+// InstallKey appends the public key to ~/.ssh/authorized_keys once, with
+// safe permissions.
+func InstallKey(c *ssh.Client, authorizedKey string) error {
+	if !validKeyLine(authorizedKey) {
+		return apperr.New(apperr.KeyInvalid)
+	}
+	script := `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys && ` +
+		`(grep -qxF '` + authorizedKey + `' ~/.ssh/authorized_keys || echo '` + authorizedKey + `' >> ~/.ssh/authorized_keys)`
+	_, err := Run(c, script)
+	return err
+}
+
+// RemoveKey deletes the public key line from authorized_keys.
+func RemoveKey(c *ssh.Client, authorizedKey string) error {
+	if !validKeyLine(authorizedKey) {
+		return apperr.New(apperr.KeyInvalid)
+	}
+	script := `f=~/.ssh/authorized_keys; [ -f "$f" ] || exit 0; ` +
+		`grep -vxF '` + authorizedKey + `' "$f" > "$f.hantra.tmp"; chmod 600 "$f.hantra.tmp"; mv "$f.hantra.tmp" "$f"`
+	_, err := Run(c, script)
+	return err
+}
