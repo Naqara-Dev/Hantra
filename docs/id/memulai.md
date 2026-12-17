@@ -1,0 +1,32 @@
+# Memulai
+
+1. **Buka Hantra.** Pilih bahasa, pastikan Docker berjalan, pilih cara membuka
+   vault (keychain sistem atau passphrase), lalu unduh mesin deploy.
+2. **Tambah server.** Ketik IP VPS kamu. Hantra membuat kunci akses khusus
+   untuk server itu. Konfirmasi sidik jari server, lalu ketik password root
+   sekali supaya Hantra bisa memasang kuncinya. Password tidak pernah disimpan.
+   Kalau mau, tempel saja perintah satu baris ke konsol web provider.
+3. **Tambah proyek.** Pilih folder atau repo git. Hantra mendeteksi framework
+   dan port. Pilih server dan, kalau ada, domain.
+4. **Arahkan domain.** Buat record A untuk domain dengan nilai IP server.
+   Hantra mengeceknya sebelum deploy pertama.
+5. **Isi env dan rahasia** di tab Env & rahasia. Tandai yang sensitif sebagai
+   rahasia: nilainya masuk ke vault terenkripsi dan tidak pernah muncul di log.
+6. **Deploy.** Deploy pertama menyiapkan server dan butuh beberapa menit.
+   Deploy berikutnya hanya mengirim bagian yang berubah.
+
+## Kalau ada masalah
+
+Setiap deploy yang gagal menjelaskan apa yang terjadi dan apa yang perlu
+dilakukan. Perbaikan yang paling sering punya tombolnya langsung: lepas kunci
+deploy yang macet, bersihkan versi lama saat disk penuh, buka log app saat cek
+kesehatan gagal, atau tes ulang server.
+
+## File yang ditulis Hantra ke proyekmu
+
+- `config/deploy.yml` dan `.kamal/secrets`, bertanda dibuat oleh Hantra
+- `Dockerfile.hantra`, kecuali kamu memakai Dockerfile sendiri
+- `.dockerignore`, hanya kalau proyek belum punya
+
+Hantra tidak pernah menimpa file yang bukan buatannya tanpa bertanya dulu, dan
+menyimpan cadangan saat mengambil alih config Kamal yang sudah ada.
