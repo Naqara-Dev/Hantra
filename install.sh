@@ -49,14 +49,18 @@ as_root() {
 	fi
 }
 
+# A download counts only when the file is there: curl 8.14 (macOS) exits 0
+# on a 404 when --retry is set, so its exit status alone can't be trusted.
 fetch() { # url dest
+	rm -f "$2"
 	if has curl; then
-		curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1"
+		curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1" || return 1
 	elif has wget; then
-		wget -q --https-only -O "$2" "$1"
+		wget -q --https-only -O "$2" "$1" || return 1
 	else
 		die "curl or wget is required"
 	fi
+	[ -s "$2" ]
 }
 
 sha256() {
@@ -278,7 +282,12 @@ main() {
 	trap 'rm -rf "$TMP"' EXIT
 	trap 'exit 130' INT TERM
 
-	fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not reach $BASE. Check the version and your connection."
+	if ! fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" 2>/dev/null; then
+		if [ "$VERSION" = latest ]; then
+			die "no release found at https://github.com/$REPO/releases. If one was just published, try again in a few minutes. Otherwise check your connection."
+		fi
+		die "release $VERSION not found. See https://github.com/$REPO/releases for the versions there are."
+	fi
 
 	if [ "$SERVER" = 1 ]; then
 		install_server "$OS"

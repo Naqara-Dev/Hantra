@@ -54,7 +54,7 @@ function Install-Hantra {
         try {
             Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sums
         } catch {
-            Fail "could not reach $base. Check the version and your connection."
+            Fail "no release found at $base. See https://github.com/$Repo/releases, or try again in a few minutes if one was just published."
         }
 
         function Get-Asset($name) {
