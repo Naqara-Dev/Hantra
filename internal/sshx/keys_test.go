@@ -2,11 +2,15 @@ package sshx
 
 import (
 	"encoding/base64"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"hantra/internal/apperr"
 )
 
 var (
@@ -129,4 +133,46 @@ func TestKeyScripts(t *testing.T) {
 			t.Fatal("link was replaced")
 		}
 	})
+}
+
+func TestClassifyAuthFailures(t *testing.T) {
+	for _, msg := range []string{
+		"ssh: handshake failed: ssh: unable to authenticate, attempted methods [none password], no supported methods remain",
+		"ssh: handshake failed: ssh: unexpected message type 51 (expected 60)",
+	} {
+		if err := classify(errors.New(msg), "h"); !apperr.Is(err, apperr.SSHAuthFailed) {
+			t.Errorf("%q: got %v", msg, err)
+		}
+	}
+	if err := classify(errors.New("dial tcp: i/o timeout"), "h"); !apperr.Is(err, apperr.SSHUnreachable) {
+		t.Errorf("timeout: got %v", err)
+	}
+}
+
+func TestInstallCommandKeepsExistingKeys(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+	home := t.TempDir()
+	p := authFile(t, home, keyA) // no final newline
+	cmd := InstallCommand(keyH)
+	for i := 0; i < 2; i++ {
+		if err := runScript(t, home, cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, _ := os.ReadFile(p)
+	if string(b) != keyA+"\n"+keyH+"\n" {
+		t.Fatalf("got %q", b)
+	}
+	if strings.Contains(cmd, "exit") {
+		t.Fatal("a pasted command must not exit the user's shell")
+	}
+	fresh := t.TempDir()
+	if err := runScript(t, fresh, cmd); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(fresh, ".ssh", "authorized_keys")); string(b) != keyH+"\n" {
+		t.Fatalf("fresh: %q", b)
+	}
 }

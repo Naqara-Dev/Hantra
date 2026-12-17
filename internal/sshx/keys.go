@@ -97,5 +97,10 @@ func Signer(privatePEM string) (ssh.Signer, error) {
 // InstallCommand is the one line users can paste into their VPS
 // provider's web console when they do not want to type a password here.
 func InstallCommand(authorizedKey string) string {
-	return "mkdir -p ~/.ssh && echo '" + authorizedKey + "' >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
+	// Pasted into an interactive console, so no "exit" anywhere: it would
+	// close the user's session. A missing final newline is added first so
+	// the key never joins the last existing line.
+	return `mkdir -p ~/.ssh && chmod 700 ~/.ssh && f=~/.ssh/authorized_keys && touch "$f" && chmod 600 "$f" && ` +
+		`{ [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"; } && ` +
+		`{ grep -qxF '` + authorizedKey + `' "$f" || echo '` + authorizedKey + `' >> "$f"; }`
 }

@@ -69,7 +69,7 @@ func (c *Core) duplicateServer(skipID, host string, port int, user string) error
 	}
 	for _, s := range list {
 		if s.ID != skipID && strings.EqualFold(s.Host, host) && s.Port == port && s.User == user {
-			return validate.Fail("host", validate.Duplicate, "name", s.Name)
+			return validate.Fail("host", validate.Duplicate, "name", s.Name, "hint", "serverAdded")
 		}
 	}
 	return nil
@@ -200,8 +200,16 @@ func (c *Core) InstallKey(ctx context.Context, id, password string) (*store.Serv
 	if err := validate.Secret("password", password, 1024); err != nil {
 		return nil, err
 	}
+	// The key is checked with the vault right after it is installed; ask
+	// for the vault first instead of leaving a key the app can't confirm.
+	if !c.Vault.Unlocked() {
+		return nil, apperr.New(apperr.VaultLocked)
+	}
 	cl, err := c.dial(ctx, s, password)
 	password = ""
+	if apperr.Is(err, apperr.SSHAuthFailed) {
+		return nil, apperr.Wrap(apperr.SSHPasswordRejected, err, "user", s.User, "host", s.Host)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -153,7 +153,11 @@ func classify(err error, host string) error {
 	}
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "unable to authenticate"), strings.Contains(msg, "no supported methods remain"):
+	// Type 51 is SSH_MSG_USERAUTH_FAILURE. Servers without PAM answer a
+	// keyboard-interactive try with it, which x/crypto reports as an
+	// unexpected message rather than a failed login.
+	case strings.Contains(msg, "unable to authenticate"), strings.Contains(msg, "no supported methods remain"),
+		strings.Contains(msg, "unexpected message type 51"):
 		return apperr.Wrap(apperr.SSHAuthFailed, err, "host", host)
 	default:
 		return apperr.Wrap(apperr.SSHUnreachable, err, "host", host)
