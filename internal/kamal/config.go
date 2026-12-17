@@ -75,6 +75,7 @@ type Input struct {
 	Arch           string
 	SSHUser        string
 	SSHPort        int
+	RegistryPort   int
 	EnvClear       map[string]string
 	SecretKeys     []string
 	DockerfileMode string // existing | generated
@@ -138,6 +139,7 @@ func Render(in Input) ([]File, error) {
 		Service: in.Service, Host: in.Host, Domain: in.Domain, SSL: in.SSL && in.Domain != "",
 		AppPort: in.AppPort, HealthPath: in.HealthPath, Arch: in.Arch, Dockerfile: in.dockerfileName(),
 		BuildArgs: args, SSHUser: in.SSHUser, SSHPort: in.SSHPort, EnvClear: clear, SecretKeys: secrets,
+		RegistryPort: in.RegistryPort,
 	})
 	if err != nil {
 		return nil, err

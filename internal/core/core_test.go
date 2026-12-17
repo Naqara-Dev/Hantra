@@ -116,14 +116,24 @@ func TestKamalArgs(t *testing.T) {
 	cases := map[string]string{
 		KindSetup:    "setup --version=v2",
 		KindDeploy:   "deploy --version=v2",
-		KindRollback: "rollback v2",
+		KindRollback: "rollback v2 --version=v2",
 		KindRestart:  "app boot --version=v1",
 		KindPrune:    "prune all --version=v1",
-		KindRemove:   "remove -y --version=v1",
+		KindRemove:   "app remove --version=v1",
 	}
 	for kind, want := range cases {
 		if got := strings.Join(kamalArgs(kind, "v2", "v1"), " "); got != want {
 			t.Errorf("%s: %q", kind, got)
+		}
+	}
+	// Never the whole-server "kamal remove", and never a git lookup.
+	for _, kind := range []string{KindRemove, KindLockRelease, KindPrune} {
+		args := kamalArgs(kind, "", "")
+		if args[0] == "remove" {
+			t.Errorf("%s removes the shared proxy: %v", kind, args)
+		}
+		if !strings.Contains(strings.Join(args, " "), "--version=") {
+			t.Errorf("%s without a version: %v", kind, args)
 		}
 	}
 }

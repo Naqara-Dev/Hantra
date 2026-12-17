@@ -445,3 +445,25 @@ func TestServiceTakenOnlyOnFirstDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAppKeyCheck(t *testing.T) {
+	tg := &store.Target{EnvClear: map[string]string{}, SecretKeys: []string{}}
+	if appKeyCheck("node", tg) != nil {
+		t.Fatal("node needs no app key")
+	}
+	if c := appKeyCheck("laravel", tg); c == nil || c.State != CheckWarn || c.Params["name"] != "APP_KEY" || c.Fix != "openEnv" {
+		t.Fatalf("laravel without APP_KEY: %+v", c)
+	}
+	tg.SecretKeys = []string{"SECRET_KEY_BASE"}
+	if c := appKeyCheck("rails", tg); c == nil || c.State != CheckOK || c.Params["name"] != "SECRET_KEY_BASE" {
+		t.Fatalf("rails with SECRET_KEY_BASE: %+v", c)
+	}
+	if c := appKeyCheck("phoenix", tg); c.State != CheckOK {
+		t.Fatalf("phoenix: %+v", c)
+	}
+	tg.SecretKeys = nil
+	tg.EnvClear["APP_KEY"] = "base64:x"
+	if c := appKeyCheck("laravel", tg); c.State != CheckOK {
+		t.Fatalf("laravel with APP_KEY in env: %+v", c)
+	}
+}

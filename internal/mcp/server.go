@@ -330,6 +330,10 @@ var codeHints = map[apperr.Code]string{
 	apperr.NotFound:            "check the name or id with list_projects, list_servers or list_runs",
 	apperr.HostKeyChanged:      "the server's identity changed; the user must review this in the app before anything else",
 	apperr.RemoteDockerMissing: "Docker is missing on the server; run check_ready for the exact fix",
+	apperr.RemoteDockerDenied:  "the server user may not use Docker; the user must add it to the docker group on the server",
+	apperr.ServiceTaken:        "another app on the server already uses this service name; the user must decide in the app whether to replace it",
+	apperr.RegistryPortTaken:   "a local Kamal registry already runs on another port; the user must resolve it in the app",
+	apperr.AppNotRunning:       "the app has no running container; deploy or restart it first",
 }
 
 func str(args map[string]any, k string) string {

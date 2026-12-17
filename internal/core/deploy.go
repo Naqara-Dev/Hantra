@@ -39,6 +39,9 @@ type DeployOptions struct {
 	Overwrite bool `json:"overwrite"` // user agreed to replace edited Hantra files
 	SkipDNS   bool `json:"skipDns"`
 	Adopt     bool `json:"adopt"` // back up a foreign deploy.yml and take over
+	// TakeOver confirms that an app on the server with the same service
+	// name is this app, deployed before from another computer.
+	TakeOver bool `json:"takeOver"`
 }
 
 type LogEvent struct {
@@ -102,7 +105,7 @@ func (c *Core) renderInput(j *job) kamal.Input {
 	in := kamal.Input{
 		Service: j.target.ServiceName, Host: j.server.Host, Domain: j.target.Domain, SSL: j.target.SSL,
 		AppPort: j.project.AppPort, HealthPath: j.project.HealthcheckPath, Arch: arch,
-		SSHUser: j.server.User, SSHPort: j.server.Port, EnvClear: j.target.EnvClear, SecretKeys: j.target.SecretKeys,
+		SSHUser: j.server.User, SSHPort: j.server.Port, RegistryPort: j.target.RegistryPort, EnvClear: j.target.EnvClear, SecretKeys: j.target.SecretKeys,
 		DockerfileMode: j.project.DockerfileMode, Framework: j.project.Framework, PackageManager: j.project.PackageManager,
 	}
 	if r != nil && j.project.SourceType != "image" {
@@ -160,6 +163,9 @@ func (c *Core) Deploy(ctx context.Context, targetID string, opts DeployOptions) 
 	if c.busy(targetID) {
 		return "", apperr.New(apperr.Busy)
 	}
+	if err := c.pickRegistryPort(ctx, j); err != nil {
+		return "", err
+	}
 	if j.project.SourceType == "local" {
 		if !dirExists(j.dir) {
 			return "", apperr.New(apperr.FolderMissing, "path", j.dir)
@@ -176,6 +182,11 @@ func (c *Core) Deploy(ctx context.Context, targetID string, opts DeployOptions) 
 	kind := KindDeploy
 	if !j.target.SetupDone {
 		kind = KindSetup
+		if !opts.TakeOver {
+			if err := c.checkServiceFree(ctx, j); err != nil {
+				return "", err
+			}
+		}
 	}
 	return c.start(j, kind, "", opts)
 }
@@ -575,6 +586,18 @@ func (c *Core) executeSteps(ctx context.Context, rc *runCtx, j *job, opts Deploy
 		_ = c.DB.SaveRun(run)
 		rc.say("version %s", vi.Version)
 	}
+	if run.Kind == KindRollback && run.CommitInfo == "" {
+		// Say what goes live again, not only its version number.
+		if vs, err := c.Versions(j.target.ID); err == nil {
+			for _, r := range vs {
+				if r.Version == run.Version && r.CommitInfo != "" {
+					run.CommitInfo = r.CommitInfo
+					_ = c.DB.SaveRun(run)
+					break
+				}
+			}
+		}
+	}
 
 	// Server: verify identity with the pinned host key, refresh the facts.
 	sshKey, err := c.Vault.Get(j.server.KeyRef)
@@ -589,7 +612,7 @@ func (c *Core) executeSteps(ctx context.Context, rc *runCtx, j *job, opts Deploy
 	}
 	info, perr := sshx.Probe(cl)
 	var taken error
-	if perr == nil && run.Kind == KindSetup {
+	if perr == nil && run.Kind == KindSetup && !opts.TakeOver {
 		taken = c.serviceTaken(cl, info, j.target, run.ID)
 	}
 	cl.Close()
@@ -607,6 +630,9 @@ func (c *Core) executeSteps(ctx context.Context, rc *runCtx, j *job, opts Deploy
 		_ = c.DB.SaveServer(j.server)
 		if !j.server.DockerInstalled && !info.IsRoot {
 			return apperr.New(apperr.RemoteDockerMissing, "user", j.server.User)
+		}
+		if j.server.DockerInstalled && !info.IsRoot && !info.DockerAccess {
+			return apperr.New(apperr.RemoteDockerDenied, "user", j.server.User)
 		}
 		if info.DiskFreeMB > 0 && info.DiskFreeMB < 512 && (run.Kind == KindDeploy || run.Kind == KindSetup) {
 			return apperr.New(apperr.DiskFull, "free", fmt.Sprint(info.DiskFreeMB))
@@ -678,11 +704,15 @@ func branchOr(b string) string {
 }
 
 func kamalArgs(kind, version, current string) []string {
+	// Kamal needs a version for every command and otherwise asks git, which
+	// fails for folders that aren't repositories. Before the first good
+	// deploy there is no current version; commands that don't start the
+	// app (lock release, remove, prune) only use it for naming.
+	if current == "" {
+		current = "latest"
+	}
 	withVersion := func(args ...string) []string {
-		if current != "" {
-			args = append(args, "--version="+current)
-		}
-		return args
+		return append(args, "--version="+current)
 	}
 	switch kind {
 	case KindSetup:
@@ -690,7 +720,9 @@ func kamalArgs(kind, version, current string) []string {
 	case KindDeploy:
 		return []string{"deploy", "--version=" + version}
 	case KindRollback:
-		return []string{"rollback", version}
+		// --version too: without it Kamal reads the version from git before
+		// it starts, and a folder that isn't a git repository fails.
+		return []string{"rollback", version, "--version=" + version}
 	case KindRestart:
 		return withVersion("app", "boot")
 	case KindPrune:
@@ -698,7 +730,9 @@ func kamalArgs(kind, version, current string) []string {
 	case KindLockRelease:
 		return withVersion("lock", "release")
 	case KindRemove:
-		return withVersion("remove", "-y")
+		// "app remove", never "remove": the latter also deletes kamal-proxy,
+		// which every other app on the server goes through.
+		return withVersion("app", "remove")
 	}
 	return nil
 }
@@ -813,15 +847,10 @@ func (c *Core) StartAppLogs(targetID string, lines int) error {
 		return apperr.New(apperr.ServerNotReady)
 	}
 	c.StopAppLogs(targetID)
-	sshKey, err := c.Vault.Get(j.server.KeyRef)
-	if err != nil {
-		return err
-	}
-	env := map[string]string{"HANTRA_SSH_KEY": sshKey}
-	red := redact.New(sshKey)
+	// The app may print its own secrets; mask them like run logs.
+	red := redact.New()
 	for _, k := range j.target.SecretKeys {
 		if v, err := c.Vault.GetByName("target:"+j.target.ID, k); err == nil {
-			env[k] = v
 			red.Add(v)
 		}
 	}
@@ -854,29 +883,19 @@ func (c *Core) StartAppLogs(targetID string, lines int) error {
 				}
 			}
 		}()
-		args := []string{"app", "logs", "-f", "-n", fmt.Sprint(lines)}
-		if j.target.CurrentVersion != "" {
-			args = append(args, "--version="+j.target.CurrentVersion)
-		}
-		home, cleanup, homeErr := c.kamalHome(j.dir, j.target.SecretKeys)
-		var runErr error
-		if homeErr != nil {
-			runErr = homeErr
-		} else {
-			defer cleanup()
-		}
+		// Hantra's own SSH session, not Kamal: kamal app logs -f shells out
+		// to an ssh binary that has neither the key nor the pinned host key.
+		cl, runErr := c.dial(ctx, j.server, "")
 		if runErr == nil {
-			_, runErr = dockerx.Run(ctx, dockerx.RunSpec{
-				Name: "hantra-logs-" + sysx.NewID(), Image: c.KamalImage(), Args: withConfig(args),
-				Mounts:  kamalMounts(j.dir, home),
-				Env:     env,
-				Network: "host",
-				OnLine: func(l string) {
-					mu.Lock()
-					buf = append(buf, red.String(l))
-					mu.Unlock()
-				},
+			runErr = sshx.FollowLogs(ctx, cl, j.target.ServiceName, j.target.CurrentVersion, lines, func(l string) {
+				mu.Lock()
+				buf = append(buf, red.String(l))
+				mu.Unlock()
 			})
+			cl.Close()
+			if errors.Is(runErr, sshx.ErrNoContainer) {
+				runErr = apperr.New(apperr.AppNotRunning)
+			}
 		}
 		close(done)
 		mu.Lock()
@@ -951,4 +970,35 @@ func withConfig(args []string) []string {
 
 func kamalMounts(project, home string) [][2]string {
 	return [][2]string{{project, "/workdir"}, {home, kamalHomeMount + ":ro"}, {"/var/run/docker.sock", "/var/run/docker.sock"}}
+}
+
+// pickRegistryPort settles which local registry port a deploy pushes to.
+// Kamal shares one registry container between all its projects on this
+// computer and reuses it whatever port it publishes, so a first deploy
+// follows the existing one. Later deploys keep their port, because the
+// image name on the server includes it and rollbacks depend on that.
+func (c *Core) pickRegistryPort(ctx context.Context, j *job) error {
+	existing, err := dockerx.RegistryPort(ctx)
+	if err != nil {
+		return err
+	}
+	want := j.target.RegistryPort
+	if want == 0 {
+		switch {
+		case j.target.SetupDone:
+			want = templates.DefaultRegistryPort // deployed before ports were recorded
+		case existing != 0:
+			want = existing
+		default:
+			want = templates.DefaultRegistryPort
+		}
+		j.target.RegistryPort = want
+		if err := c.DB.SaveTarget(j.target); err != nil {
+			return err
+		}
+	}
+	if existing != 0 && existing != want {
+		return apperr.New(apperr.RegistryPortTaken, "port", fmt.Sprint(existing), "want", fmt.Sprint(want))
+	}
+	return nil
 }

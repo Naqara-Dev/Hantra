@@ -39,6 +39,11 @@ type activeRun struct {
 }
 
 func New(dataDir string, kr vault.Keyring, em events.Emitter) (*Core, error) {
+	for _, sub := range []string{"", "workspaces", "logs"} {
+		if err := os.MkdirAll(filepath.Join(dataDir, sub), 0o700); err != nil {
+			return nil, err
+		}
+	}
 	db, err := store.Open(filepath.Join(dataDir, "hantra.db"))
 	if err != nil {
 		return nil, err

@@ -46,7 +46,7 @@ type Readiness struct {
 }
 
 // Order of the checklist in the UI.
-var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "server", "serverDocker", "service", "ports", "disk", "proxy", "dns"}
+var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "appKey", "server", "serverDocker", "service", "ports", "disk", "proxy", "dns"}
 
 func codeOf(err error) (apperr.Code, map[string]string) {
 	var ae *apperr.Error
@@ -54,6 +54,27 @@ func codeOf(err error) (apperr.Code, map[string]string) {
 		return ae.Code, ae.Params
 	}
 	return apperr.Unknown, nil
+}
+
+// appKeyNames lists, per framework, the env names that hold the key it
+// needs to boot. Any one of them is enough.
+var appKeyNames = map[string][]string{
+	"laravel": {"APP_KEY"},
+	"rails":   {"RAILS_MASTER_KEY", "SECRET_KEY_BASE"},
+	"phoenix": {"SECRET_KEY_BASE"},
+}
+
+func appKeyCheck(framework string, t *store.Target) *ReadyCheck {
+	names := appKeyNames[framework]
+	if len(names) == 0 {
+		return nil
+	}
+	for _, n := range names {
+		if _, ok := t.EnvClear[n]; ok || slices.Contains(t.SecretKeys, n) {
+			return &ReadyCheck{Key: "appKey", State: CheckOK, Params: map[string]string{"name": n}}
+		}
+	}
+	return &ReadyCheck{Key: "appKey", State: CheckWarn, Note: "missing", Fix: "openEnv", Params: map[string]string{"name": names[0]}}
 }
 
 // Readiness checks everything a deploy of the target needs, on the laptop
@@ -105,6 +126,11 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 			}
 		}
 	})
+
+	// Frameworks that refuse to boot without a key of their own.
+	if ch := appKeyCheck(p.Framework, t); ch != nil {
+		set(ch.Key, ch.State, apperr.Code(ch.Code), ch.Note, ch.Fix, ch.Params)
+	}
 
 	// Vault.
 	if c.Vault.Unlocked() {
@@ -217,7 +243,7 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 			switch {
 			case taken != nil:
 				code, params := codeOf(taken)
-				set("service", CheckFail, code, "", "openConfig", params)
+				set("service", CheckWarn, code, "", "", params)
 			case t.SetupDone:
 				set("service", CheckSkip, "", "", "", nil)
 			default:
@@ -230,6 +256,9 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 	out := &Readiness{Ready: true, CheckedAt: sysx.NowMs()}
 	for _, k := range readyKeys {
 		ch := checks[k]
+		if ch == nil && k == "appKey" {
+			continue // only shown for frameworks that need one
+		}
 		if ch == nil {
 			ch = &ReadyCheck{Key: k, State: CheckSkip}
 		}
@@ -267,7 +296,7 @@ func (c *Core) serverChecks(info *sshx.ServerInfo, srv *store.Server, t *store.T
 	case info.DockerVersion == "":
 		set("serverDocker", CheckFail, apperr.RemoteDockerMissing, "notRoot", "", user)
 	case !info.IsRoot && !info.DockerAccess:
-		set("serverDocker", CheckFail, apperr.RemoteDockerMissing, "noGroup", "", user)
+		set("serverDocker", CheckFail, apperr.RemoteDockerDenied, "noGroup", "", user)
 	default:
 		set("serverDocker", CheckOK, "", "", "", map[string]string{"version": info.DockerVersion})
 	}
@@ -343,4 +372,22 @@ func (c *Core) triedBefore(targetID, exceptRun string) bool {
 		}
 	}
 	return false
+}
+
+// checkServiceFree asks the server before a first deploy, so the UI can
+// ask "is this your app?" instead of failing halfway through a run.
+func (c *Core) checkServiceFree(ctx context.Context, j *job) error {
+	if c.triedBefore(j.target.ID, "") {
+		return nil
+	}
+	cl, err := c.dial(ctx, j.server, "")
+	if err != nil {
+		return nil // the run reports connection problems with full context
+	}
+	defer cl.Close()
+	info, err := sshx.Probe(cl)
+	if err != nil {
+		return nil
+	}
+	return c.serviceTaken(cl, info, j.target, "")
 }

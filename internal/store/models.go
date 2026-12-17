@@ -233,15 +233,17 @@ type Target struct {
 	SetupDone      bool              `json:"setupDone"`
 	CurrentVersion string            `json:"currentVersion"`
 	CreatedAt      int64             `json:"createdAt"`
+	// RegistryPort is the local registry port of the first deploy, 0 before.
+	RegistryPort int `json:"registryPort"`
 }
 
-const targetCols = `id, project_id, server_id, service_name, domain, ssl, env_clear, secret_keys, setup_done, current_version, created_at`
+const targetCols = `id, project_id, server_id, service_name, domain, ssl, env_clear, secret_keys, setup_done, current_version, created_at, registry_port`
 
 func scanTarget(sc interface{ Scan(...any) error }) (*Target, error) {
 	var t Target
 	var ssl, setup int
 	var ec, sk string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.ServerID, &t.ServiceName, &t.Domain, &ssl, &ec, &sk, &setup, &t.CurrentVersion, &t.CreatedAt)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.ServerID, &t.ServiceName, &t.Domain, &ssl, &ec, &sk, &setup, &t.CurrentVersion, &t.CreatedAt, &t.RegistryPort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -294,11 +296,11 @@ func (s *Store) SaveTarget(t *Target) error {
 	}
 	ec, _ := json.Marshal(t.EnvClear)
 	sk, _ := json.Marshal(t.SecretKeys)
-	_, err := s.DB.Exec(`INSERT INTO targets (`+targetCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO targets (`+targetCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, service_name=excluded.service_name, domain=excluded.domain,
  ssl=excluded.ssl, env_clear=excluded.env_clear, secret_keys=excluded.secret_keys, setup_done=excluded.setup_done,
- current_version=excluded.current_version`,
-		t.ID, t.ProjectID, t.ServerID, t.ServiceName, t.Domain, b2i(t.SSL), string(ec), string(sk), b2i(t.SetupDone), t.CurrentVersion, t.CreatedAt)
+ current_version=excluded.current_version, registry_port=excluded.registry_port`,
+		t.ID, t.ProjectID, t.ServerID, t.ServiceName, t.Domain, b2i(t.SSL), string(ec), string(sk), b2i(t.SetupDone), t.CurrentVersion, t.CreatedAt, t.RegistryPort)
 	return err
 }
 

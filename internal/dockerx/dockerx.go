@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -331,4 +332,38 @@ func Open(ctx context.Context) error {
 		return apperr.Wrap(apperr.DockerNotRunning, err)
 	}
 	return nil
+}
+
+// RegistryContainer is the name Kamal gives its local registry. Every Kamal
+// project on a computer shares it.
+const RegistryContainer = "kamal-docker-registry"
+
+// RegistryPort returns the host port an existing Kamal registry container
+// publishes, or 0 when there is none. Kamal reuses that container whatever
+// its port, so a deploy must use the same one.
+func RegistryPort(ctx context.Context) (int, error) {
+	cmd, err := command(ctx, "container", "inspect", "--format", "{{json .HostConfig.PortBindings}}", RegistryContainer)
+	if err != nil {
+		return 0, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, nil // no such container
+	}
+	return parseRegistryPort(out), nil
+}
+
+func parseRegistryPort(b []byte) int {
+	var bindings map[string][]struct {
+		HostPort string `json:"HostPort"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(b), &bindings) != nil {
+		return 0
+	}
+	for _, bs := range bindings["5000/tcp"] {
+		if p, err := strconv.Atoi(bs.HostPort); err == nil && p > 0 && p < 65536 {
+			return p
+		}
+	}
+	return 0
 }

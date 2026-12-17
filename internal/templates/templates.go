@@ -189,13 +189,22 @@ type DeployData struct {
 	SSHPort    int
 	EnvClear   []KV
 	SecretKeys []string
+	// RegistryPort of the local Kamal registry; 0 means DefaultRegistryPort.
+	RegistryPort int
 }
+
+// DefaultRegistryPort is where Kamal's local registry listens unless an
+// existing one on this computer already uses another port.
+const DefaultRegistryPort = 5555
 
 // Arches Kamal can build for. Anything else, say a strange reply from a
 // server's uname, is refused instead of being written into the config.
 var Arches = map[string]bool{"amd64": true, "arm64": true}
 
 func DeployYML(d DeployData) ([]byte, error) {
+	if d.RegistryPort == 0 {
+		d.RegistryPort = DefaultRegistryPort
+	}
 	if !Arches[d.Arch] {
 		return nil, apperr.New(apperr.ArchMismatch, "arch", d.Arch)
 	}
