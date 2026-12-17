@@ -217,7 +217,8 @@ func plan(goos, goarch string, headless bool, exe, appImage string) Plan {
 	case "windows":
 		return Plan{Method: Installer, Asset: "Hantra-windows-amd64-setup.exe", Target: exe}
 	case "linux":
-		if appImage != "" && filepath.IsAbs(appImage) {
+		// A Linux path, checked the same way on whatever runs the tests.
+		if strings.HasPrefix(appImage, "/") {
 			return Plan{Method: AppImage, Asset: "Hantra-linux-" + goarch + ".AppImage", Target: appImage}
 		}
 	}
