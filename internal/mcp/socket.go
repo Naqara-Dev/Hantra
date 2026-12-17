@@ -30,6 +30,8 @@ func Listen(dataDir string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+	// On Windows the mode is ignored; the socket inherits the user-only ACL
+	// of the data folder under %APPDATA%.
 	_ = os.Chmod(path, 0o600)
 	return l, nil
 }

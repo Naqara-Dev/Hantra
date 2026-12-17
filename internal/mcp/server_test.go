@@ -225,7 +225,9 @@ func TestSocketRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	if fi, err := os.Stat(filepath.Join(dir, SocketName)); err != nil || fi.Mode().Perm() != 0o600 {
+	// Windows has no mode bits on sockets; the user-only ACL of the data
+	// folder (%APPDATA%\Hantra) protects it there.
+	if fi, err := os.Stat(filepath.Join(dir, SocketName)); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket perms: %v %v", fi.Mode(), err)
 	}
 	if _, err := Listen(dir); err == nil {
