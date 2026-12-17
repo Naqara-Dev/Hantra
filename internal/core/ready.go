@@ -1,0 +1,295 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"hantra/internal/apperr"
+	"hantra/internal/dockerx"
+	"hantra/internal/source"
+	"hantra/internal/sshx"
+	"hantra/internal/store"
+	"hantra/internal/sysx"
+)
+
+// Check states. "fail" blocks a deploy, "warn" lets it go with a note,
+// "skip" means the check did not apply or could not run because an earlier
+// one failed.
+const (
+	CheckOK   = "ok"
+	CheckWarn = "warn"
+	CheckFail = "fail"
+	CheckSkip = "skip"
+)
+
+// ReadyCheck is one line of the pre-deploy checklist. The UI turns Key,
+// Code and Note into text; Fix names the action button it should offer.
+type ReadyCheck struct {
+	Key    string            `json:"key"`
+	State  string            `json:"state"`
+	Code   string            `json:"code"`
+	Note   string            `json:"note"`
+	Fix    string            `json:"fix"`
+	Params map[string]string `json:"params"`
+}
+
+type Readiness struct {
+	Ready     bool          `json:"ready"`
+	Checks    []*ReadyCheck `json:"checks"`
+	CheckedAt int64         `json:"checkedAt"`
+}
+
+// Order of the checklist in the UI.
+var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "server", "serverDocker", "ports", "disk", "proxy", "dns"}
+
+func codeOf(err error) (apperr.Code, map[string]string) {
+	var ae *apperr.Error
+	if errors.As(err, &ae) {
+		return ae.Code, ae.Params
+	}
+	return apperr.Unknown, nil
+}
+
+// Readiness checks everything a deploy of the target needs, on the laptop
+// and on the server, without changing anything. It is safe to call often.
+func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, error) {
+	t, err := c.DB.Target(targetID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.NotFound, err, "what", "target")
+	}
+	p, err := c.DB.Project(t.ProjectID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.NotFound, err, "what", "project")
+	}
+	var srv *store.Server
+	if t.ServerID != "" {
+		srv, _ = c.DB.Server(t.ServerID)
+	}
+
+	var mu sync.Mutex
+	checks := map[string]*ReadyCheck{}
+	set := func(key, state string, code apperr.Code, note, fix string, params map[string]string) {
+		mu.Lock()
+		defer mu.Unlock()
+		checks[key] = &ReadyCheck{Key: key, State: state, Code: string(code), Note: note, Fix: fix, Params: params}
+	}
+	fail := func(key string, err error, fix string) {
+		code, params := codeOf(err)
+		set(key, CheckFail, code, "", fix, params)
+	}
+
+	var wg sync.WaitGroup
+	// Laptop: Docker and the Kamal image.
+	wg.Go(func() {
+		st, _ := dockerx.Check(ctx)
+		switch {
+		case st == nil || !st.Installed:
+			set("laptopDocker", CheckFail, apperr.DockerNotInstalled, "", "installDocker", nil)
+			set("kamalImage", CheckSkip, "", "", "", nil)
+		case !st.Running:
+			set("laptopDocker", CheckFail, apperr.DockerNotRunning, "", "openDocker", nil)
+			set("kamalImage", CheckSkip, "", "", "", nil)
+		default:
+			set("laptopDocker", CheckOK, "", "", "", map[string]string{"version": st.ServerVersion})
+			img := c.KamalImage()
+			if dockerx.ImageExists(ctx, img) {
+				set("kamalImage", CheckOK, "", "", "", map[string]string{"image": img})
+			} else {
+				set("kamalImage", CheckWarn, "", "willDownload", "pullKamal", map[string]string{"image": img})
+			}
+		}
+	})
+
+	// Vault.
+	if c.Vault.Unlocked() {
+		set("vault", CheckOK, "", "", "", nil)
+	} else {
+		set("vault", CheckFail, apperr.VaultLocked, "", "unlock", nil)
+	}
+
+	// Source and the files Hantra writes.
+	dir := c.projectDir(p)
+	if p.SourceType == "git" {
+		wg.Go(func() {
+			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			auth, err := c.gitAuth(p.GitCredRef, p.GitURL)
+			if err != nil {
+				fail("source", err, "openConfig")
+				return
+			}
+			branches, err := source.Branches(cctx, p.GitURL, auth)
+			if err != nil {
+				fail("source", err, "openConfig")
+				return
+			}
+			if p.GitBranch != "" && !slices.Contains(branches, p.GitBranch) {
+				set("source", CheckFail, apperr.GitBranchNotFound, "", "openConfig", map[string]string{"branch": p.GitBranch})
+				return
+			}
+			set("source", CheckOK, "", "git", "", map[string]string{"host": source.HostOf(p.GitURL)})
+		})
+		set("files", CheckSkip, "", "", "", nil)
+	} else {
+		if !dirExists(dir) {
+			set("source", CheckFail, apperr.FolderMissing, "", "openConfig", map[string]string{"path": dir})
+			set("files", CheckSkip, "", "", "", nil)
+		} else {
+			set("source", CheckOK, "", "local", "", map[string]string{"path": dir})
+			if srv != nil {
+				err := c.checkFiles(&job{project: p, target: t, server: srv, dir: dir}, DeployOptions{})
+				if err != nil {
+					code, params := codeOf(err)
+					set("files", CheckWarn, code, "", "", params)
+				} else {
+					set("files", CheckOK, "", "", "", nil)
+				}
+			} else {
+				set("files", CheckSkip, "", "", "", nil)
+			}
+		}
+	}
+
+	// DNS only matters with a domain and HTTPS.
+	if srv != nil && t.Domain != "" && t.SSL {
+		wg.Go(func() {
+			if err := c.CheckDNS(ctx, t.Domain, srv.Host); err != nil {
+				code, params := codeOf(err)
+				set("dns", CheckWarn, code, "", "", params)
+				return
+			}
+			set("dns", CheckOK, "", "", "", map[string]string{"domain": t.Domain})
+		})
+	} else {
+		set("dns", CheckSkip, "", "", "", nil)
+	}
+
+	// Server: reach it with the pinned key, then look around read only.
+	serverKeys := []string{"serverDocker", "ports", "disk", "proxy"}
+	skipServer := func() {
+		for _, k := range serverKeys {
+			set(k, CheckSkip, "", "", "", nil)
+		}
+	}
+	switch {
+	case srv == nil:
+		set("server", CheckFail, apperr.ServerNotReady, "noServer", "openConfig", nil)
+		skipServer()
+	case !srv.KeyInstalled || srv.HostKey == "":
+		set("server", CheckFail, apperr.ServerNotReady, "", "openServer", map[string]string{"server": srv.Name, "serverId": srv.ID})
+		skipServer()
+	default:
+		wg.Go(func() {
+			cl, err := c.dial(ctx, srv, "")
+			if err != nil {
+				code, params := codeOf(err)
+				if params == nil {
+					params = map[string]string{}
+				}
+				params["serverId"] = srv.ID
+				set("server", CheckFail, code, "", "openServer", params)
+				skipServer()
+				return
+			}
+			info, err := sshx.Probe(cl)
+			cl.Close()
+			if err != nil {
+				set("server", CheckWarn, "", "probeFailed", "", map[string]string{"server": srv.Name})
+				skipServer()
+				return
+			}
+			set("server", CheckOK, "", "", "", map[string]string{"server": srv.Name, "host": srv.Host, "os": info.OS, "arch": info.Arch})
+			c.saveFacts(srv, info)
+			c.serverChecks(info, srv, t, set)
+		})
+	}
+
+	wg.Wait()
+	out := &Readiness{Ready: true, CheckedAt: sysx.NowMs()}
+	for _, k := range readyKeys {
+		ch := checks[k]
+		if ch == nil {
+			ch = &ReadyCheck{Key: k, State: CheckSkip}
+		}
+		if ch.State == CheckFail {
+			out.Ready = false
+		}
+		out.Checks = append(out.Checks, ch)
+	}
+	return out, nil
+}
+
+func (c *Core) saveFacts(s *store.Server, info *sshx.ServerInfo) {
+	// Re-read so a rename made while the probe ran is not overwritten.
+	cur, err := c.DB.Server(s.ID)
+	if err != nil {
+		return
+	}
+	cur.Arch, cur.OS = info.Arch, info.OS
+	cur.DockerInstalled, cur.DockerVersion = info.DockerVersion != "", info.DockerVersion
+	cur.DiskFreeMB, cur.DiskTotalMB, cur.RAMMB = info.DiskFreeMB, info.DiskTotalMB, info.RAMMB
+	cur.LastCheckedAt = sysx.NowMs()
+	_ = c.DB.SaveServer(cur)
+}
+
+// serverChecks turns the probe into checklist lines. Kept separate so the
+// decisions can be unit tested without a server.
+func (c *Core) serverChecks(info *sshx.ServerInfo, srv *store.Server, t *store.Target, set func(key, state string, code apperr.Code, note, fix string, params map[string]string)) {
+	user := map[string]string{"user": srv.User}
+	switch {
+	case info.DockerVersion == "" && info.IsRoot && info.HasCurl:
+		// Kamal installs Docker itself on the first deploy when logged in as root.
+		set("serverDocker", CheckOK, "", "willInstall", "", nil)
+	case info.DockerVersion == "" && info.IsRoot:
+		set("serverDocker", CheckFail, apperr.RemoteDockerMissing, "needsCurl", "", user)
+	case info.DockerVersion == "":
+		set("serverDocker", CheckFail, apperr.RemoteDockerMissing, "notRoot", "", user)
+	case !info.IsRoot && !info.DockerAccess:
+		set("serverDocker", CheckFail, apperr.RemoteDockerMissing, "noGroup", "", user)
+	default:
+		set("serverDocker", CheckOK, "", "", "", map[string]string{"version": info.DockerVersion})
+	}
+
+	// Something other than kamal-proxy holding 80/443 makes the proxy fail.
+	busy := []string{}
+	if info.Port80 {
+		busy = append(busy, "80")
+	}
+	if info.Port443 {
+		busy = append(busy, "443")
+	}
+	switch {
+	case info.ProxyRunning || len(busy) == 0:
+		set("ports", CheckOK, "", "", "", nil)
+	case !info.IsRoot && !info.DockerAccess:
+		// We cannot see containers, so we cannot tell who holds the port.
+		set("ports", CheckWarn, apperr.PortInUse, "", "", map[string]string{"port": busy[0]})
+	default:
+		set("ports", CheckFail, apperr.PortInUse, "", "", map[string]string{"port": busy[0]})
+	}
+
+	free := strconv.Itoa(info.DiskFreeMB)
+	switch {
+	case info.DiskTotalMB == 0:
+		set("disk", CheckSkip, "", "", "", nil)
+	case info.DiskFreeMB < 512:
+		set("disk", CheckFail, apperr.DiskFull, "", "prune", map[string]string{"free": free})
+	case info.DiskFreeMB < 2048:
+		set("disk", CheckWarn, "", "diskLow", "prune", map[string]string{"free": free})
+	default:
+		set("disk", CheckOK, "", "", "", map[string]string{"free": free})
+	}
+
+	switch {
+	case info.ProxyRunning:
+		set("proxy", CheckOK, "", "", "", nil)
+	case t.SetupDone:
+		set("proxy", CheckWarn, "", "proxyDown", "", nil)
+	default:
+		set("proxy", CheckOK, "", "willInstall", "", nil)
+	}
+}
