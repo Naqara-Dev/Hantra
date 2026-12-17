@@ -84,6 +84,8 @@ type Input struct {
 	HasBuild       bool
 	OutputDir      string
 	NextStandalone bool
+	Hints          templates.Hints
+	Image          string // prebuilt image (image projects)
 }
 
 type File struct {
@@ -146,7 +148,9 @@ func Render(in Input) ([]File, error) {
 	}
 	files := []File{{Path: PathDeploy, Content: deploy, Owned: true}, {Path: PathSecrets, Content: sec, Owned: true}}
 	if in.DockerfileMode != "existing" {
-		df, err := templates.Dockerfile(in.Framework, templates.NewDockerfileData(in.PackageManager, in.HasBuild, in.AppPort, in.OutputDir, in.NextStandalone, argNames))
+		data := templates.NewDockerfileData(in.PackageManager, in.HasBuild, in.AppPort, in.OutputDir, in.NextStandalone, argNames)
+		data.Hints, data.Image = in.Hints, in.Image
+		df, err := templates.Dockerfile(in.Framework, data)
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +182,11 @@ func Check(dir string, files []File, managed map[string]string) error {
 		if !f.Owned {
 			continue
 		}
-		cur, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.Path)))
+		p, err := safePath(dir, f.Path)
+		if err != nil {
+			return err
+		}
+		cur, err := os.ReadFile(p)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -198,23 +206,28 @@ func Check(dir string, files []File, managed map[string]string) error {
 }
 
 // Write writes files and returns the updated hash map. Call Check first
-// unless the user agreed to overwrite.
+// unless the user agreed to overwrite. It never follows a link: every
+// folder on the way and the file itself must be real, and each file is
+// written to a temp file first and renamed into place.
 func Write(dir string, files []File, managed map[string]string) (map[string]string, error) {
 	out := map[string]string{}
 	for k, v := range managed {
 		out[k] = v
 	}
 	for _, f := range files {
-		p := filepath.Join(dir, filepath.FromSlash(f.Path))
+		p, err := safePath(dir, f.Path)
+		if err != nil {
+			return nil, err
+		}
 		if !f.Owned {
-			if _, err := os.Stat(p); err == nil {
+			if _, err := os.Lstat(p); err == nil {
 				continue
 			}
 		}
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		if err := mkdirs(dir, f.Path); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(p, f.Content, 0o644); err != nil {
+		if err := writeAtomic(p, f.Content); err != nil {
 			return nil, err
 		}
 		if f.Owned {
@@ -224,9 +237,114 @@ func Write(dir string, files []File, managed map[string]string) (map[string]stri
 	return out, nil
 }
 
+// safePath joins rel onto dir and refuses anything that leaves dir or
+// passes through a symlink, so a cloned repo can't point .kamal or config
+// somewhere else on the machine.
+func safePath(dir, rel string) (string, error) {
+	clean := filepath.Clean(filepath.FromSlash(rel))
+	if rel == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", apperr.New(apperr.ConfigLink, "path", rel)
+	}
+	cur := dir
+	parts := strings.Split(clean, string(filepath.Separator))
+	for i, part := range parts {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return "", apperr.New(apperr.ConfigLink, "path", filepath.ToSlash(filepath.Join(parts[:i+1]...)))
+		}
+		last := i == len(parts)-1
+		if !last && !fi.IsDir() || last && !fi.Mode().IsRegular() {
+			return "", apperr.New(apperr.ConfigLink, "path", filepath.ToSlash(filepath.Join(parts[:i+1]...)))
+		}
+	}
+	return filepath.Join(dir, clean), nil
+}
+
+// mkdirs creates the folders of rel one by one, checking each again so a
+// link swapped in between is caught.
+func mkdirs(dir, rel string) error {
+	parts := strings.Split(filepath.Clean(filepath.FromSlash(rel)), string(filepath.Separator))
+	cur := dir
+	for i, part := range parts[:len(parts)-1] {
+		cur = filepath.Join(cur, part)
+		if err := os.Mkdir(cur, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return err
+		}
+		if !fi.IsDir() {
+			return apperr.New(apperr.ConfigLink, "path", filepath.ToSlash(filepath.Join(parts[:i+1]...)))
+		}
+	}
+	return nil
+}
+
+func writeAtomic(p string, content []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".hantra-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err := tmp.Write(content); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, p)
+}
+
+// ReadDeploy reads config/deploy.yml without following links.
+func ReadDeploy(dir string) ([]byte, error) {
+	p, err := safePath(dir, PathDeploy)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(p)
+}
+
+// Isolated returns a copy of deploy.yml that Hantra hands to Kamal with
+// -c. It points hooks and secrets at a folder Hantra controls, so scripts
+// in a project's .kamal/hooks or .kamal/secrets-common never run, while
+// the file in the project stays a plain Kamal config.
+func Isolated(deploy []byte, home string) []byte {
+	var out bytes.Buffer
+	for _, l := range bytes.SplitAfter(deploy, []byte("\n")) {
+		if isolatedKey.Match(l) {
+			continue
+		}
+		out.Write(l)
+	}
+	if out.Len() > 0 && !bytes.HasSuffix(out.Bytes(), []byte("\n")) {
+		out.WriteByte('\n')
+	}
+	out.WriteString("\nhooks_path: " + home + "/hooks\nsecrets_path: " + home + "/secrets\n")
+	return out.Bytes()
+}
+
+var isolatedKey = regexp.MustCompile(`^(hooks_path|secrets_path)\s*:`)
+
 // BackupForeign renames a user owned file so Hantra can take over.
 func BackupForeign(dir, rel string) (string, error) {
-	p := filepath.Join(dir, filepath.FromSlash(rel))
+	p, err := safePath(dir, rel)
+	if err != nil {
+		return "", err
+	}
 	bak := p + ".before-hantra-" + time.Now().Format("20060102150405")
 	return bak, os.Rename(p, bak)
 }

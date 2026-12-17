@@ -19,7 +19,7 @@ registry:
   server: localhost:5555
 
 builder:
-  arch: amd64
+  arch: "amd64"
   context: .
   dockerfile: "Dockerfile.hantra"
   args:

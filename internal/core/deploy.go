@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"hantra/internal/sshx"
 	"hantra/internal/store"
 	"hantra/internal/sysx"
+	"hantra/internal/templates"
 	"hantra/internal/validate"
 )
 
@@ -92,15 +95,20 @@ func (c *Core) loadJob(targetID string) (*job, error) {
 
 func (c *Core) renderInput(j *job) kamal.Input {
 	r, _ := detectSafe(j.dir)
+	arch := j.server.Arch
+	if arch == "" {
+		arch = "amd64" // not probed yet; the readiness check compares it later
+	}
 	in := kamal.Input{
 		Service: j.target.ServiceName, Host: j.server.Host, Domain: j.target.Domain, SSL: j.target.SSL,
-		AppPort: j.project.AppPort, HealthPath: j.project.HealthcheckPath, Arch: j.server.Arch,
+		AppPort: j.project.AppPort, HealthPath: j.project.HealthcheckPath, Arch: arch,
 		SSHUser: j.server.User, SSHPort: j.server.Port, EnvClear: j.target.EnvClear, SecretKeys: j.target.SecretKeys,
 		DockerfileMode: j.project.DockerfileMode, Framework: j.project.Framework, PackageManager: j.project.PackageManager,
 	}
-	if r != nil {
-		in.HasBuild, in.OutputDir, in.NextStandalone = r.HasBuildScript, r.OutputDir, r.NextStandalone
+	if r != nil && j.project.SourceType != "image" {
+		in.HasBuild, in.OutputDir, in.NextStandalone, in.Hints = r.HasBuildScript, r.OutputDir, r.NextStandalone, r.Hints
 	}
+	in.Image = j.project.Image
 	return in
 }
 
@@ -288,12 +296,15 @@ func (c *Core) start(j *job, kind, version string, opts DeployOptions) (string, 
 		return "", apperr.New(apperr.Busy)
 	}
 	c.active[run.ID] = ar
-	c.byTgt[j.target.ID] = run.ID
+	// A lock release may run next to a stuck deploy. It must not take over
+	// the claim, or the deploy's claim would vanish when either one ends.
+	if _, taken := c.byTgt[j.target.ID]; !taken {
+		c.byTgt[j.target.ID] = run.ID
+	}
 	c.mu.Unlock()
 	if err := c.DB.SaveRun(run); err != nil {
 		c.mu.Lock()
-		delete(c.active, run.ID)
-		delete(c.byTgt, j.target.ID)
+		c.release(run)
 		c.mu.Unlock()
 		cancel()
 		return "", err
@@ -328,6 +339,9 @@ func (c *Core) ActiveRunFor(targetID string) *ActiveRun {
 		return nil
 	}
 	ar := c.active[id]
+	if ar == nil {
+		return nil
+	}
 	cp := *ar.run
 	return &ActiveRun{Run: &cp, Lines: append([]string(nil), ar.lines...)}
 }
@@ -541,10 +555,23 @@ func (c *Core) executeSteps(ctx context.Context, rc *runCtx, j *job, opts Deploy
 		}
 		rc.say("commit %s", commit)
 	}
+	if j.project.SourceType == "image" {
+		// Nothing to fetch: Kamal builds a one line Dockerfile on top of
+		// the image and ships it through the tunnel like any build.
+		if err := os.MkdirAll(j.dir, 0o755); err != nil {
+			return err
+		}
+		if run.Kind == KindDeploy || run.Kind == KindSetup {
+			rc.say("image %s", j.project.Image)
+		}
+	}
 	if run.Kind == KindDeploy || run.Kind == KindSetup {
 		vi := source.Version(ctx, j.dir, time.Now())
 		run.Version = vi.Version
 		run.CommitInfo = vi.Subject
+		if j.project.SourceType == "image" {
+			run.CommitInfo = j.project.Image
+		}
 		_ = c.DB.SaveRun(run)
 		rc.say("version %s", vi.Version)
 	}
@@ -561,7 +588,14 @@ func (c *Core) executeSteps(ctx context.Context, rc *runCtx, j *job, opts Deploy
 		return err
 	}
 	info, perr := sshx.Probe(cl)
+	var taken error
+	if perr == nil && run.Kind == KindSetup {
+		taken = c.serviceTaken(cl, info, j.target, run.ID)
+	}
 	cl.Close()
+	if taken != nil {
+		return taken
+	}
 	if perr == nil {
 		if info.Arch != "" && info.Arch != j.server.Arch {
 			rc.say("server architecture is %s", info.Arch)
@@ -608,13 +642,18 @@ func (c *Core) executeSteps(ctx context.Context, rc *runCtx, j *job, opts Deploy
 	_ = c.DB.SaveProject(j.project)
 
 	// Kamal
+	home, cleanup, err := c.kamalHome(j.dir, j.target.SecretKeys)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	args := kamalArgs(run.Kind, run.Version, j.target.CurrentVersion)
 	rc.say("kamal %s", strings.Join(args, " "))
 	code, err := dockerx.Run(ctx, dockerx.RunSpec{
 		Name:    "hantra-" + run.ID,
 		Image:   img,
-		Args:    args,
-		Mounts:  [][2]string{{j.dir, "/workdir"}, {"/var/run/docker.sock", "/var/run/docker.sock"}},
+		Args:    withConfig(args),
+		Mounts:  kamalMounts(j.dir, home),
 		Env:     env,
 		Network: "host",
 		OnLine: func(l string) {
@@ -732,10 +771,18 @@ func (c *Core) finish(rc *runCtx, j *job, err error) {
 	rc.flush()
 	ev.Status, ev.ErrorCode, ev.ErrorParams = run.Status, run.ErrorCode, run.ErrorParams
 	c.mu.Lock()
-	delete(c.active, run.ID)
-	delete(c.byTgt, run.TargetID)
+	c.release(run)
 	c.mu.Unlock()
 	c.Events.Emit(events.DeployFinished, ev)
+}
+
+// release drops a finished run. The target claim is only dropped when it
+// still belongs to this run. Callers hold c.mu.
+func (c *Core) release(run *store.Run) {
+	delete(c.active, run.ID)
+	if c.byTgt[run.TargetID] == run.ID {
+		delete(c.byTgt, run.TargetID)
+	}
 }
 
 func markFailed(run *store.Run, now int64) {
@@ -811,17 +858,26 @@ func (c *Core) StartAppLogs(targetID string, lines int) error {
 		if j.target.CurrentVersion != "" {
 			args = append(args, "--version="+j.target.CurrentVersion)
 		}
-		_, runErr := dockerx.Run(ctx, dockerx.RunSpec{
-			Name: "hantra-logs-" + sysx.NewID(), Image: c.KamalImage(), Args: args,
-			Mounts:  [][2]string{{j.dir, "/workdir"}, {"/var/run/docker.sock", "/var/run/docker.sock"}},
-			Env:     env,
-			Network: "host",
-			OnLine: func(l string) {
-				mu.Lock()
-				buf = append(buf, red.String(l))
-				mu.Unlock()
-			},
-		})
+		home, cleanup, homeErr := c.kamalHome(j.dir, j.target.SecretKeys)
+		var runErr error
+		if homeErr != nil {
+			runErr = homeErr
+		} else {
+			defer cleanup()
+		}
+		if runErr == nil {
+			_, runErr = dockerx.Run(ctx, dockerx.RunSpec{
+				Name: "hantra-logs-" + sysx.NewID(), Image: c.KamalImage(), Args: withConfig(args),
+				Mounts:  kamalMounts(j.dir, home),
+				Env:     env,
+				Network: "host",
+				OnLine: func(l string) {
+					mu.Lock()
+					buf = append(buf, red.String(l))
+					mu.Unlock()
+				},
+			})
+		}
 		close(done)
 		mu.Lock()
 		rest := buf
@@ -848,4 +904,51 @@ func (c *Core) StopAppLogs(targetID string) {
 	if ok {
 		cancel()
 	}
+}
+
+// kamalHome prepares the folder mounted read-only at /hantra for one Kamal
+// run. deploy.yml points hooks_path and secrets_path there, so hooks and
+// secrets files that came with a repository never run. The secrets file
+// holds names only; values reach Kamal as environment variables.
+// kamalHome makes a private folder mounted at /hantra in the Kamal
+// container: the secrets file Kamal reads and a copy of deploy.yml that
+// points hooks and secrets there. The project's own .kamal folder is never
+// used, so a cloned repo can't run scripts on this computer.
+func (c *Core) kamalHome(project string, secretKeys []string) (string, func(), error) {
+	base := filepath.Join(c.DataDir, "workspaces")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", nil, err
+	}
+	dir, err := os.MkdirTemp(base, "kamal-")
+	if err != nil {
+		return "", nil, err
+	}
+	keys := append([]string(nil), secretKeys...)
+	sort.Strings(keys)
+	sec, err := templates.Secrets(keys)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "secrets"), sec, 0o600)
+	}
+	if err == nil {
+		var deploy []byte
+		if deploy, err = kamal.ReadDeploy(project); err == nil {
+			err = os.WriteFile(filepath.Join(dir, "deploy.yml"), kamal.Isolated(deploy, kamalHomeMount), 0o600)
+		}
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", nil, err
+	}
+	return dir, func() { os.RemoveAll(dir) }, nil
+}
+
+const kamalHomeMount = "/hantra"
+
+// withConfig makes Kamal read the isolated deploy.yml and skip hooks.
+func withConfig(args []string) []string {
+	return append(args, "-c", kamalHomeMount+"/deploy.yml", "--skip-hooks")
+}
+
+func kamalMounts(project, home string) [][2]string {
+	return [][2]string{{project, "/workdir"}, {home, kamalHomeMount + ":ro"}, {"/var/run/docker.sock", "/var/run/docker.sock"}}
 }

@@ -14,6 +14,8 @@ import (
 	"hantra/internal/sshx"
 	"hantra/internal/store"
 	"hantra/internal/sysx"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Check states. "fail" blocks a deploy, "warn" lets it go with a note,
@@ -44,7 +46,7 @@ type Readiness struct {
 }
 
 // Order of the checklist in the UI.
-var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "server", "serverDocker", "ports", "disk", "proxy", "dns"}
+var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "server", "serverDocker", "service", "ports", "disk", "proxy", "dns"}
 
 func codeOf(err error) (apperr.Code, map[string]string) {
 	var ae *apperr.Error
@@ -113,7 +115,10 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 
 	// Source and the files Hantra writes.
 	dir := c.projectDir(p)
-	if p.SourceType == "git" {
+	if p.SourceType == "image" {
+		set("source", CheckOK, "", "image", "", map[string]string{"image": p.Image})
+		set("files", CheckSkip, "", "", "", nil)
+	} else if p.SourceType == "git" {
 		wg.Go(func() {
 			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
@@ -169,7 +174,7 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 	}
 
 	// Server: reach it with the pinned key, then look around read only.
-	serverKeys := []string{"serverDocker", "ports", "disk", "proxy"}
+	serverKeys := []string{"serverDocker", "service", "ports", "disk", "proxy"}
 	skipServer := func() {
 		for _, k := range serverKeys {
 			set(k, CheckSkip, "", "", "", nil)
@@ -196,6 +201,10 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 				return
 			}
 			info, err := sshx.Probe(cl)
+			var taken error
+			if err == nil {
+				taken = c.serviceTaken(cl, info, t, "")
+			}
 			cl.Close()
 			if err != nil {
 				set("server", CheckWarn, "", "probeFailed", "", map[string]string{"server": srv.Name})
@@ -205,6 +214,15 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 			set("server", CheckOK, "", "", "", map[string]string{"server": srv.Name, "host": srv.Host, "os": info.OS, "arch": info.Arch})
 			c.saveFacts(srv, info)
 			c.serverChecks(info, srv, t, set)
+			switch {
+			case taken != nil:
+				code, params := codeOf(taken)
+				set("service", CheckFail, code, "", "openConfig", params)
+			case t.SetupDone:
+				set("service", CheckSkip, "", "", "", nil)
+			default:
+				set("service", CheckOK, "", "", "", map[string]string{"service": t.ServiceName})
+			}
 		})
 	}
 
@@ -292,4 +310,37 @@ func (c *Core) serverChecks(info *sshx.ServerInfo, srv *store.Server, t *store.T
 	default:
 		set("proxy", CheckOK, "", "willInstall", "", nil)
 	}
+}
+
+// serviceTaken stops a first deploy from replacing another Kamal app on
+// the server that happens to use the same service name. Containers left by
+// an earlier attempt of this same target don't count. When the server
+// can't be asked, it says nothing and the deploy goes ahead as before.
+func (c *Core) serviceTaken(cl *ssh.Client, info *sshx.ServerInfo, t *store.Target, exceptRun string) error {
+	if t.SetupDone || info.DockerVersion == "" || !(info.IsRoot || info.DockerAccess) {
+		return nil
+	}
+	if c.triedBefore(t.ID, exceptRun) {
+		return nil
+	}
+	used, err := sshx.ServiceInUse(cl, t.ServiceName)
+	if err != nil || !used {
+		return nil
+	}
+	return apperr.New(apperr.ServiceTaken, "service", t.ServiceName)
+}
+
+// triedBefore reports whether Hantra already ran setup or a deploy for the
+// target, so containers with its service name may be its own.
+func (c *Core) triedBefore(targetID, exceptRun string) bool {
+	runs, err := c.DB.Runs(store.RunFilter{TargetID: targetID, Limit: 200})
+	if err != nil {
+		return true
+	}
+	for _, r := range runs {
+		if r.ID != exceptRun && (r.Kind == KindSetup || r.Kind == KindDeploy || r.Kind == KindRollback) {
+			return true
+		}
+	}
+	return false
 }

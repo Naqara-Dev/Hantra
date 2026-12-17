@@ -189,24 +189,38 @@ func validKeyLine(line string) bool {
 }
 
 // InstallKey appends the public key to ~/.ssh/authorized_keys once, with
-// safe permissions.
+// safe permissions. A missing final newline is added first so the new key
+// never joins the last existing line.
 func InstallKey(c *ssh.Client, authorizedKey string) error {
 	if !validKeyLine(authorizedKey) {
 		return apperr.New(apperr.KeyInvalid)
 	}
-	script := `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys && ` +
-		`(grep -qxF '` + authorizedKey + `' ~/.ssh/authorized_keys || echo '` + authorizedKey + `' >> ~/.ssh/authorized_keys)`
-	_, err := Run(c, script)
+	_, err := Run(c, installKeyScript(authorizedKey))
 	return err
 }
 
-// RemoveKey deletes the public key line from authorized_keys.
+func installKeyScript(key string) string {
+	return `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys || exit 1; ` +
+		`f=~/.ssh/authorized_keys; grep -qxF '` + key + `' "$f" && exit 0; ` +
+		`if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then printf '\n' >> "$f" || exit 1; fi; ` +
+		`printf '%s\n' '` + key + `' >> "$f"`
+}
+
+// RemoveKey deletes the public key line from authorized_keys. The file is
+// only replaced when the filtered copy was written in full, so a read or
+// disk error can never leave the server without its other keys.
 func RemoveKey(c *ssh.Client, authorizedKey string) error {
 	if !validKeyLine(authorizedKey) {
 		return apperr.New(apperr.KeyInvalid)
 	}
-	script := `f=~/.ssh/authorized_keys; [ -f "$f" ] || exit 0; ` +
-		`grep -vxF '` + authorizedKey + `' "$f" > "$f.hantra.tmp"; chmod 600 "$f.hantra.tmp"; mv "$f.hantra.tmp" "$f"`
-	_, err := Run(c, script)
+	_, err := Run(c, removeKeyScript(authorizedKey))
 	return err
+}
+
+func removeKeyScript(key string) string {
+	return `f=~/.ssh/authorized_keys; [ -f "$f" ] || exit 0; grep -qxF '` + key + `' "$f" || exit 0; ` +
+		`[ -L "$f" ] && { echo "authorized_keys is a link, left unchanged" >&2; exit 3; }; ` +
+		`umask 077; t="$f.hantra.$$"; grep -vxF '` + key + `' "$f" > "$t"; rc=$?; ` +
+		`if [ $rc -gt 1 ]; then rm -f "$t"; exit 2; fi; ` +
+		`chmod 600 "$t" && mv -f "$t" "$f" || { rm -f "$t"; exit 2; }`
 }

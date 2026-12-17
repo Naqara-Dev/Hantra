@@ -17,7 +17,7 @@ registry:
   server: localhost:5555
 
 builder:
-  arch: arm64
+  arch: "arm64"
   context: .
   dockerfile: "Dockerfile"
 

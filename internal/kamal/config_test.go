@@ -120,3 +120,82 @@ func TestDockerignoreNotOverwritten(t *testing.T) {
 		t.Fatal(".dockerignore was overwritten")
 	}
 }
+
+func TestWriteRefusesLinks(t *testing.T) {
+	outside := t.TempDir()
+	files := []File{{Path: PathSecrets, Content: []byte("A=$A\n"), Owned: true}}
+
+	// .kamal is a link to a folder outside the project
+	dir := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, ".kamal")); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	if _, err := Write(dir, files, nil); !apperr.Is(err, apperr.ConfigLink) {
+		t.Fatalf("linked folder: got %v", err)
+	}
+	if err := Check(dir, files, nil); !apperr.Is(err, apperr.ConfigLink) {
+		t.Fatalf("check through linked folder: got %v", err)
+	}
+
+	// the file itself is a link
+	dir = t.TempDir()
+	os.Mkdir(filepath.Join(dir, ".kamal"), 0o755)
+	target := filepath.Join(outside, "victim")
+	os.WriteFile(target, []byte("keep"), 0o644)
+	os.Symlink(target, filepath.Join(dir, ".kamal", "secrets"))
+	if _, err := Write(dir, files, nil); !apperr.Is(err, apperr.ConfigLink) {
+		t.Fatalf("linked file: got %v", err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatal("wrote through a link")
+	}
+
+	// a non owned file that is a dangling link is not followed either
+	dir = t.TempDir()
+	os.Symlink(filepath.Join(outside, "new"), filepath.Join(dir, PathIgnore))
+	if _, err := Write(dir, []File{{Path: PathIgnore, Content: []byte("x")}}, nil); !apperr.Is(err, apperr.ConfigLink) {
+		t.Fatalf("dangling link: got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "new")); err == nil {
+		t.Fatal("created a file through a dangling link")
+	}
+
+	// escaping paths
+	for _, p := range []string{"../x", "/etc/x", "", "a/../../x"} {
+		if _, err := safePath(dir, p); !apperr.Is(err, apperr.ConfigLink) {
+			t.Fatalf("%q: got %v", p, err)
+		}
+	}
+}
+
+func TestWriteReplacesAtomically(t *testing.T) {
+	dir := t.TempDir()
+	files := []File{{Path: PathDeploy, Content: []byte(Marker + "\nservice: a\n"), Owned: true}}
+	if _, err := Write(dir, files, nil); err != nil {
+		t.Fatal(err)
+	}
+	files[0].Content = []byte(Marker + "\nservice: b\n")
+	if _, err := Write(dir, files, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "config", "deploy.yml"))
+	if string(b) != string(files[0].Content) {
+		t.Fatalf("got %q", b)
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, "config", ".hantra-*"))
+	if len(left) != 0 {
+		t.Fatalf("temp files left: %v", left)
+	}
+}
+
+func TestIsolated(t *testing.T) {
+	in := []byte("service: a\nhooks_path: .kamal/evil\nsecrets_path: .kamal/x\nenv:\n  clear:\n    secrets_path: kept\n")
+	got := string(Isolated(in, "/hantra"))
+	want := "service: a\nenv:\n  clear:\n    secrets_path: kept\n\nhooks_path: /hantra/hooks\nsecrets_path: /hantra/secrets\n"
+	if got != want {
+		t.Fatalf("got\n%s", got)
+	}
+	if got := string(Isolated([]byte("service: a"), "/h")); got != "service: a\n\nhooks_path: /h/hooks\nsecrets_path: /h/secrets\n" {
+		t.Fatalf("no trailing newline: %q", got)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	xssh "golang.org/x/crypto/ssh"
 
 	"hantra/internal/apperr"
+	"hantra/internal/sshx"
 	"hantra/internal/store"
 )
 
@@ -136,7 +137,14 @@ func TestProjectInputNegative(t *testing.T) {
 		{func(p *ProjectInput) { p.HealthcheckPath = "/a b" }, "healthcheckPath", "format"},
 		{func(p *ProjectInput) { p.HealthcheckPath = "/../x" }, "healthcheckPath", "format"},
 		{func(p *ProjectInput) { p.Framework = "unknown" }, "framework", "format"},
-		{func(p *ProjectInput) { p.Framework = "rails" }, "framework", "format"},
+		{func(p *ProjectInput) { p.Framework = "cobol" }, "framework", "format"},
+		{func(p *ProjectInput) { p.Framework = "image" }, "framework", "format"},
+		{func(p *ProjectInput) { p.Framework = "dockerfile" }, "framework", "format"},
+		{func(p *ProjectInput) { p.SourceType = "image"; p.Image = "" }, "image", "required"},
+		{func(p *ProjectInput) { p.SourceType = "image"; p.Image = "Ghcr.io/Org/App" }, "image", "format"},
+		{func(p *ProjectInput) { p.SourceType = "image"; p.Image = "https://ghcr.io/org/app" }, "image", "format"},
+		{func(p *ProjectInput) { p.SourceType = "image"; p.Image = "user:pw@ghcr.io/org/app" }, "image", "format"},
+		{func(p *ProjectInput) { p.SourceType = "image"; p.Image = "app\nRUN curl evil" }, "image", "controlChars"},
 		{func(p *ProjectInput) { p.Framework = "node"; p.PackageManager = "npx" }, "packageManager", "format"},
 		{func(p *ProjectInput) { p.DockerfileMode = "magic" }, "dockerfileMode", "format"},
 		{func(p *ProjectInput) { p.Domain = "https://x.com/path" }, "domain", "format"},
@@ -381,5 +389,59 @@ func TestStartIsAtomic(t *testing.T) {
 	wg.Wait()
 	if started != 0 {
 		t.Fatalf("%d runs started on a busy target", started)
+	}
+}
+
+func TestReleaseKeepsOtherClaim(t *testing.T) {
+	c := newCore(t)
+	deploy := &store.Run{ID: "deploy", TargetID: "t1"}
+	unlock := &store.Run{ID: "unlock", TargetID: "t1"}
+	c.mu.Lock()
+	c.active[deploy.ID] = &activeRun{run: deploy}
+	c.active[unlock.ID] = &activeRun{run: unlock}
+	c.byTgt["t1"] = deploy.ID
+	// the lock release ends first: the deploy must still hold the target
+	c.release(unlock)
+	held := c.byTgt["t1"]
+	c.release(deploy)
+	_, still := c.byTgt["t1"]
+	c.mu.Unlock()
+	if held != deploy.ID {
+		t.Fatalf("claim moved to %q", held)
+	}
+	if still {
+		t.Fatal("claim not released after the deploy ended")
+	}
+}
+
+func TestServiceTakenOnlyOnFirstDeploy(t *testing.T) {
+	c := newCore(t)
+	pv := newProject(t, c, "Shop")
+	info := &sshx.ServerInfo{DockerVersion: "27.0.0", IsRoot: true}
+	// Already deployed by Hantra, or the server can't be asked: no check.
+	done := *pv.Target
+	done.SetupDone = true
+	if err := c.serviceTaken(nil, info, &done, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.serviceTaken(nil, &sshx.ServerInfo{}, pv.Target, ""); err != nil {
+		t.Fatal(err)
+	}
+	if c.triedBefore(pv.Target.ID, "") {
+		t.Fatal("fresh target counts as tried")
+	}
+	run := &store.Run{ID: "r1", TargetID: pv.Target.ID, Kind: KindSetup, Status: "failed", StartedAt: 1}
+	if err := c.DB.SaveRun(run); err != nil {
+		t.Fatal(err)
+	}
+	if c.triedBefore(pv.Target.ID, "r1") {
+		t.Fatal("the current run must not count")
+	}
+	if !c.triedBefore(pv.Target.ID, "") {
+		t.Fatal("an earlier setup must count")
+	}
+	// With an earlier attempt the server is not asked at all (nil client).
+	if err := c.serviceTaken(nil, info, pv.Target, ""); err != nil {
+		t.Fatal(err)
 	}
 }

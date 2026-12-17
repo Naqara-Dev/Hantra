@@ -1,6 +1,8 @@
 package sshx
 
 import (
+	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -84,7 +86,12 @@ func NormalizeArch(m string) string {
 	case "aarch64", "arm64":
 		return "arm64"
 	default:
-		return strings.TrimSpace(m)
+		// Shown to the user, never written into config: keep it short and plain.
+		m = strings.TrimSpace(m)
+		if len(m) > 16 || strings.Trim(m, "abcdefghijklmnopqrstuvwxyz0123456789_") != "" {
+			return ""
+		}
+		return m
 	}
 }
 
@@ -150,4 +157,20 @@ func parseListen(s string) (p80, p443 bool) {
 		}
 	}
 	return
+}
+
+var serviceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// ServiceInUse reports whether any container on the server carries the
+// Kamal label service=<name>. Kamal would treat those containers as the
+// same app and replace them. It only reads.
+func ServiceInUse(c *ssh.Client, service string) (bool, error) {
+	if !serviceNameRe.MatchString(service) {
+		return false, fmt.Errorf("bad service name")
+	}
+	out, err := Run(c, `docker ps -aq --filter 'label=service=`+service+`' | head -n 1`)
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
 }
