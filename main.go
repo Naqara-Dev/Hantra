@@ -38,6 +38,7 @@ func main() {
 	}
 
 	if len(os.Args) > 1 {
+		attachConsole()
 		os.Exit(command(dataDir, os.Args[1], os.Args[2:]))
 	}
 	if headless {
