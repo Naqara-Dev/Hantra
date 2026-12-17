@@ -19,6 +19,7 @@ import (
 	"hantra/internal/events"
 	"hantra/internal/portal"
 	"hantra/internal/sysx"
+	"hantra/internal/update"
 	"hantra/internal/vault"
 )
 
@@ -37,6 +38,7 @@ func main() {
 		log.Fatal(err)
 	}
 
+	update.CleanupOld()
 	if len(os.Args) > 1 {
 		attachConsole()
 		os.Exit(command(dataDir, os.Args[1], os.Args[2:]))

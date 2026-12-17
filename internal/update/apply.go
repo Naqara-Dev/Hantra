@@ -237,3 +237,13 @@ func permission(err error) error {
 func isPermission(out string) bool {
 	return strings.Contains(out, "Permission denied") || strings.Contains(out, "Operation not permitted")
 }
+
+// CleanupOld removes what an earlier update left behind: on Windows the
+// replaced executable can only be deleted once it no longer runs.
+func CleanupOld() {
+	exe, err := os.Executable()
+	if err != nil || filepath.Ext(exe) != ".exe" {
+		return
+	}
+	_ = os.Remove(exe + ".old")
+}
