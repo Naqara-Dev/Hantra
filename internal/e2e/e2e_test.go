@@ -381,7 +381,7 @@ func TestEndToEnd(t *testing.T) {
 	t.Run("node redeploy, env, rollback and operations", func(t *testing.T) { nodeLifecycle(t, h.with(t), tid, nodeDir, base) })
 	t.Run("a deploy can be cancelled and the target is free again", func(t *testing.T) { cancelRun(t, h.with(t), tid) })
 	t.Run("static site with a domain next to the node app", func(t *testing.T) { staticSite(t, h.with(t), srv, base) })
-	t.Run("ready-made image, tag change", func(t *testing.T) { imageProject(t, h.with(t), srv, base) })
+	t.Run("ready-made image, tag change", func(t *testing.T) { imageProject(t, h.with(t), srv, v1, base) })
 	t.Run("git over SSH with a deploy key", func(t *testing.T) { gitProject(t, h.with(t), srv, v1, base) })
 	t.Run("failed builds and health checks leave running apps alone", func(t *testing.T) { failures(t, h.with(t), srv, base) })
 	t.Run("another app with the same service name", func(t *testing.T) { foreignService(t, h.with(t), srv, v1, base) })
@@ -642,7 +642,7 @@ func staticSite(t *testing.T, h *harness, srv *store.Server, base string) {
 	}
 }
 
-func imageProject(t *testing.T, h *harness, srv *store.Server, base string) {
+func imageProject(t *testing.T, h *harness, srv *store.Server, v vps, base string) {
 	pv, err := h.b.Projects.Create(h.ctx, core.ProjectInput{
 		Name: "Whoami", SourceType: "image", Image: "traefik/whoami:v1.11.0", AppPort: 80, HealthcheckPath: "/", ServerID: srv.ID, Domain: "whoami.e2e.test",
 	})
@@ -677,6 +677,12 @@ func imageProject(t *testing.T, h *harness, srv *store.Server, base string) {
 	}
 	if st, _ := get(t, base, "whoami.e2e.test"); st != 200 {
 		t.Fatalf("whoami after rollback: %d", st)
+	}
+	// A version whose container was cleaned up can't be rolled back to.
+	newer := vs[0].Version
+	v.exec(t, "docker rm -f "+pv.Target.ServiceName+"-web-"+newer+" >/dev/null")
+	if _, err := h.b.Deploys.Rollback(pv.Target.ID, newer); code(err) != apperr.VersionGone {
+		t.Fatalf("rollback to a removed version: %v", err)
 	}
 }
 

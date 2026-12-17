@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -465,5 +466,34 @@ func TestAppKeyCheck(t *testing.T) {
 	tg.EnvClear["APP_KEY"] = "base64:x"
 	if c := appKeyCheck("laravel", tg); c.State != CheckOK {
 		t.Fatalf("laravel with APP_KEY in env: %+v", c)
+	}
+}
+
+func TestFreeRegistryPort(t *testing.T) {
+	if p := freeRegistryPort(func(int) bool { return true }); p != 5555 {
+		t.Fatalf("default: %d", p)
+	}
+	busy := map[int]bool{5555: true, 5556: true}
+	if p := freeRegistryPort(func(p int) bool { return !busy[p] }); p != 5557 {
+		t.Fatalf("next free: %d", p)
+	}
+	seen := []int{}
+	freeRegistryPort(func(p int) bool { seen = append(seen, p); return false })
+	for _, p := range seen {
+		if p == 5000 || p == 7000 {
+			t.Fatalf("tried AirPlay's port %d", p)
+		}
+	}
+	if p := freeRegistryPort(func(int) bool { return false }); p != 0 {
+		t.Fatalf("none free: %d", p)
+	}
+	// A port something listens on is not free.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if portFree(l.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("listening port reported free")
 	}
 }

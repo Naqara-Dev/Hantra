@@ -15,6 +15,7 @@ type Code string
 const (
 	DockerNotInstalled  Code = "DOCKER_NOT_INSTALLED"
 	DockerNotRunning    Code = "DOCKER_NOT_RUNNING"
+	VersionGone         Code = "VERSION_GONE"
 	AppNotRunning       Code = "APP_NOT_RUNNING"
 	RemoteDockerDenied  Code = "REMOTE_DOCKER_DENIED"
 	KamalImageMissing   Code = "KAMAL_IMAGE_MISSING"
@@ -39,7 +40,8 @@ const (
 	KeyInvalid          Code = "KEY_INVALID"
 	ConfigForeign       Code = "CONFIG_FOREIGN"
 	ConfigEdited        Code = "CONFIG_EDITED"
-	ConfigLink          Code = "CONFIG_LINK"         // params: path; a link where Hantra writes
+	ConfigLink          Code = "CONFIG_LINK" // params: path; a link where Hantra writes
+	RegistryPortBusy    Code = "REGISTRY_PORT_BUSY"
 	RegistryPortTaken   Code = "REGISTRY_PORT_TAKEN" // params: port, want
 	ServiceTaken        Code = "SERVICE_TAKEN"       // params: service; another Kamal app on the server uses it
 	GitAuthFailed       Code = "GIT_AUTH_FAILED"

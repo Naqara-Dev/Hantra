@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -243,6 +245,17 @@ func (c *Core) Rollback(targetID, version string) (string, error) {
 	}
 	if !known {
 		return "", validate.Fail("version", validate.NotFound)
+	}
+	// Kamal rolls back only to a version whose container is still on the
+	// server; cleaning up removes older ones. Say so before starting.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if cl, err := c.dial(ctx, j.server, ""); err == nil {
+		onServer, verr := sshx.AppVersions(cl, j.target.ServiceName)
+		cl.Close()
+		if verr == nil && !slices.Contains(onServer, version) {
+			return "", apperr.New(apperr.VersionGone, "version", version)
+		}
 	}
 	return c.start(j, KindRollback, version, DeployOptions{Overwrite: true})
 }
@@ -983,15 +996,22 @@ func (c *Core) pickRegistryPort(ctx context.Context, j *job) error {
 		return err
 	}
 	want := j.target.RegistryPort
-	if want == 0 {
-		switch {
-		case j.target.SetupDone:
+	switch {
+	case j.target.SetupDone:
+		// Its images on the server are tagged with this port; keep it.
+		if want == 0 {
 			want = templates.DefaultRegistryPort // deployed before ports were recorded
-		case existing != 0:
-			want = existing
-		default:
-			want = templates.DefaultRegistryPort
 		}
+	case existing != 0:
+		// Every Kamal project on this computer shares one registry.
+		want = existing
+	case want == 0 || !portFree(want):
+		want = freeRegistryPort(portFree)
+		if want == 0 {
+			return apperr.New(apperr.RegistryPortBusy, "port", fmt.Sprint(templates.DefaultRegistryPort))
+		}
+	}
+	if want != j.target.RegistryPort {
 		j.target.RegistryPort = want
 		if err := c.DB.SaveTarget(j.target); err != nil {
 			return err
@@ -1000,5 +1020,30 @@ func (c *Core) pickRegistryPort(ctx context.Context, j *job) error {
 	if existing != 0 && existing != want {
 		return apperr.New(apperr.RegistryPortTaken, "port", fmt.Sprint(existing), "want", fmt.Sprint(want))
 	}
+	if existing == 0 && !portFree(want) {
+		return apperr.New(apperr.RegistryPortBusy, "port", fmt.Sprint(want))
+	}
 	return nil
+}
+
+// freeRegistryPort picks the local registry port for a new app: 5555 or
+// the next free one. 5000 and 7000 are skipped because macOS gives them to
+// AirPlay Receiver.
+func freeRegistryPort(free func(int) bool) int {
+	for p := templates.DefaultRegistryPort; p < templates.DefaultRegistryPort+100; p++ {
+		if p != 5000 && p != 7000 && free(p) {
+			return p
+		}
+	}
+	return 0
+}
+
+// portFree reports whether nothing on this computer listens on the port.
+func portFree(port int) bool {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	_ = l.Close()
+	return true
 }

@@ -84,3 +84,28 @@ func FollowLogs(ctx context.Context, c *ssh.Client, service, version string, lin
 	}
 	return err
 }
+
+// AppVersions lists the versions of the app that still have a web
+// container on the server, running or stopped. Kamal can roll back only to
+// those; prune removes the rest. It only reads.
+func AppVersions(c *ssh.Client, service string) ([]string, error) {
+	if !serviceNameRe.MatchString(service) {
+		return nil, fmt.Errorf("bad service name")
+	}
+	out, err := Run(c, `docker ps -a --filter 'label=service=`+service+`' --filter 'label=role=web' --format '{{.Names}}'`)
+	if err != nil {
+		return nil, err
+	}
+	return parseAppVersions(out, service), nil
+}
+
+func parseAppVersions(out, service string) []string {
+	prefix := service + "-web-"
+	vs := []string{}
+	for _, name := range strings.Fields(out) {
+		if v, ok := strings.CutPrefix(name, prefix); ok && versionRe.MatchString(v) {
+			vs = append(vs, v)
+		}
+	}
+	return vs
+}

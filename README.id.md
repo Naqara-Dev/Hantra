@@ -279,7 +279,9 @@ dan app kamu.
   jalan. Kalau namanya sudah dipakai, Hantra bertanya dulu sebelum
   menggantinya. Config web server dan app lain tidak disentuh.
 - **Komputermu juga tetap milikmu.** Kalau setup Kamal lain sudah menjalankan
-  registry lokal, Hantra memakainya apa adanya, tidak menggantinya.
+  registry lokal, Hantra memakainya apa adanya, tidak menggantinya. Kalau
+  belum ada, Hantra memilih port yang kosong dan tidak pernah 5000 atau 7000,
+  yang dipakai AirPlay di macOS.
 - **Tanpa telemetri.** Hantra hanya berkomunikasi dengan Docker, server kamu,
   git host kamu, dan registry yang menyajikan image dengan versi yang dikunci.
   Selain itu tidak ada.

@@ -24,3 +24,11 @@ func TestLogsCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAppVersions(t *testing.T) {
+	out := "shop-web-20261217180608\nshop-web-abc123_replaced_x\nshop-worker-111\nother-web-222\nshop-web-5b77e3d\n"
+	got := parseAppVersions(out, "shop")
+	if strings.Join(got, ",") != "20261217180608,abc123_replaced_x,5b77e3d" {
+		t.Fatalf("got %v", got)
+	}
+}

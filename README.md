@@ -275,7 +275,8 @@ Nothing of Hantra runs on the server. It is Docker, kamal-proxy and your apps.
   taken, Hantra asks before replacing it. It doesn't touch your web server
   config or other apps.
 - **Your computer stays yours too.** If another Kamal setup already runs a
-  local registry, Hantra uses it as is instead of replacing it.
+  local registry, Hantra uses it as is instead of replacing it. Otherwise it
+  picks a free port and never 5000 or 7000, which macOS gives to AirPlay.
 - **No telemetry.** Hantra talks to Docker, your servers, your git host and the
   registries that serve its pinned images. Nothing else.
 

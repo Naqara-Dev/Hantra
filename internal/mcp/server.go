@@ -333,6 +333,8 @@ var codeHints = map[apperr.Code]string{
 	apperr.RemoteDockerDenied:  "the server user may not use Docker; the user must add it to the docker group on the server",
 	apperr.ServiceTaken:        "another app on the server already uses this service name; the user must decide in the app whether to replace it",
 	apperr.RegistryPortTaken:   "a local Kamal registry already runs on another port; the user must resolve it in the app",
+	apperr.RegistryPortBusy:    "another program on the user's computer holds the registry port; the user must close it",
+	apperr.VersionGone:         "that version was cleaned up on the server; pick a newer one from list_runs",
 	apperr.AppNotRunning:       "the app has no running container; deploy or restart it first",
 }
 
