@@ -33,7 +33,9 @@ func (b *Bundle) PortalGuard(method string, args []any) error {
 			return no
 		}
 		// A new image or server would receive the project's secrets.
-		if v.SourceType == "image" && strings.TrimSpace(up.Image) != v.Image {
+		// Only the tag may change: a new tag of the same repository comes
+		// from the same publisher.
+		if v.SourceType == "image" && imageRepo(strings.TrimSpace(up.Image)) != imageRepo(v.Image) {
 			return no
 		}
 		// Picking the first server is fine while there are no secrets yet.
@@ -80,4 +82,17 @@ func (b *Bundle) PortalGuard(method string, args []any) error {
 		}
 	}
 	return nil
+}
+
+// imageRepo drops the tag and digest: ghcr.io/team/app:1.2 gives
+// ghcr.io/team/app. A port in the registry host is kept.
+func imageRepo(ref string) string {
+	ref = strings.ToLower(ref)
+	if i := strings.Index(ref, "@"); i >= 0 {
+		ref = ref[:i]
+	}
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		ref = ref[:i]
+	}
+	return ref
 }

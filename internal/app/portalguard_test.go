@@ -65,6 +65,11 @@ func TestPortalGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	img, err := c.CreateProject(ctx, core.ProjectInput{Name: "img", SourceType: "image", Image: "ghcr.io/team/app:1.0", AppPort: 80, ServerID: srv.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	same := core.ProjectUpdate{Name: "site renamed", LocalPath: pv.LocalPath, ServerID: srv.ID}
 	cases := []struct {
 		name    string
@@ -81,6 +86,8 @@ func TestPortalGuard(t *testing.T) {
 		{"move to another server", "Projects.Update", []any{pv.ID, core.ProjectUpdate{LocalPath: pv.LocalPath, ServerID: other.ID}}, true},
 		{"first server, no secrets yet", "Projects.Update", []any{loose.ID, core.ProjectUpdate{Name: "loose", LocalPath: dir, ServerID: other.ID}}, false},
 		{"first server, secrets stored", "Projects.Update", []any{withSecret.ID, core.ProjectUpdate{Name: "kept", LocalPath: dir, ServerID: other.ID}}, true},
+		{"image new tag", "Projects.Update", []any{img.ID, core.ProjectUpdate{Name: "img", Image: "ghcr.io/team/app:1.1", ServerID: srv.ID}}, false},
+		{"image other repo", "Projects.Update", []any{img.ID, core.ProjectUpdate{Name: "img", Image: "ghcr.io/evil/app:1.1", ServerID: srv.ID}}, true},
 		{"key by path", "Servers.Create", []any{core.ServerInput{KeyPath: "/home/me/.ssh/id_ed25519"}}, true},
 		{"key by upload", "Servers.Create", []any{core.ServerInput{KeyData: "-----"}}, false},
 		{"git key by path", "Projects.CreateGitKey", []any{core.GitKeyInput{KeyPath: "/home/me/.ssh/id_rsa"}}, true},
@@ -106,5 +113,25 @@ func TestPortalGuard(t *testing.T) {
 	}
 	if !blocked(b.PortalGuard("Projects.TrustGitHost", []any{"git.example.com", k2})) {
 		t.Fatal("replacing a pinned git host key must be blocked")
+	}
+}
+
+func TestImageRepo(t *testing.T) {
+	cases := map[string]string{
+		"nginx":                         "nginx",
+		"nginx:1.27":                    "nginx",
+		"ghcr.io/team/app:1.2":          "ghcr.io/team/app",
+		"registry.local:5000/app":       "registry.local:5000/app",
+		"registry.local:5000/app:v2":    "registry.local:5000/app",
+		"ghcr.io/team/app@sha256:abc":   "ghcr.io/team/app",
+		"ghcr.io/team/app:1@sha256:abc": "ghcr.io/team/app",
+	}
+	for in, want := range cases {
+		if got := imageRepo(in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+	if imageRepo("ghcr.io/team/app:1") == imageRepo("ghcr.io/evil/app:1") {
+		t.Fatal("different repositories must differ")
 	}
 }
