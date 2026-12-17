@@ -468,10 +468,12 @@ func decryptRow(key []byte, r *store.VaultRow) (string, error) {
 	return string(pt), nil
 }
 
-// Hint helpers: safe, non secret summaries shown in the vault list.
+// Hint helpers: safe, non secret summaries shown in the vault list. The
+// last four characters are shown only for long values such as API keys,
+// where they give away almost nothing; shorter ones stay fully masked.
 func MaskHint(value string) string {
 	r := []rune(strings.TrimSpace(value))
-	if len(r) <= 8 {
+	if len(r) < 16 {
 		return "••••"
 	}
 	return "••••" + string(r[len(r)-4:])

@@ -113,3 +113,16 @@ func TestTamperedRowFails(t *testing.T) {
 		t.Fatal("moved ciphertext must not decrypt")
 	}
 }
+
+func TestMaskHint(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                       "••••",
+		"short":                  "••••",
+		"ui-secret-7781":         "••••", // 14 chars: too short to show any of it
+		"sk_test_51Hx9Qe2f8Kp4a": "••••Kp4a",
+	} {
+		if got := MaskHint(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
