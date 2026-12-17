@@ -6,6 +6,8 @@
   import Sidebar from './lib/components/Sidebar.svelte'
   import Toasts from './lib/components/Toasts.svelte'
   import McpApproval from './lib/components/McpApproval.svelte'
+  import UpdateDialog from './lib/components/UpdateDialog.svelte'
+  import { updates } from './lib/stores/update.svelte'
   import Splash from './lib/components/Splash.svelte'
   import Onboarding from './pages/Onboarding.svelte'
   import Unlock from './pages/Unlock.svelte'
@@ -33,6 +35,7 @@
     started = true
     runs.start()
     app.init()
+    updates.init()
   }
   // Signed in from the login screen. After a session ran out mid use, a
   // reload brings every screen back with fresh data.
@@ -86,6 +89,7 @@
 {/if}
 <Toasts />
 <McpApproval />
+<UpdateDialog />
 
 <style>
   .boot { height: 100%; background: var(--bg); }

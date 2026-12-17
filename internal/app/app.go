@@ -101,6 +101,17 @@ func (s *System) PullKamal() error {
 // MCPStatus reports assistant access for Settings.
 func (s *System) MCPStatus() core.MCPStatus { return s.c.MCPStatus() }
 
+// UpdateStatus returns what the last check for a new version found.
+func (s *System) UpdateStatus() core.UpdateStatus { return s.c.UpdateStatus() }
+
+// CheckUpdate asks GitHub for the newest release now.
+func (s *System) CheckUpdate(ctx context.Context) core.UpdateStatus { return s.c.CheckUpdate(ctx) }
+
+// ApplyUpdate installs the newest release and restarts Hantra.
+func (s *System) ApplyUpdate(ctx context.Context) error {
+	return s.c.ApplyUpdate(context.WithoutCancel(ctx))
+}
+
 // AnswerMCP is the user's answer to an assistant's request.
 func (s *System) AnswerMCP(id string, allow bool) { s.c.AnswerMCP(id, allow) }
 

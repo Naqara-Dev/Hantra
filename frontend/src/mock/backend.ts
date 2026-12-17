@@ -111,6 +111,13 @@ function vaultEntries() {
 }
 
 let mockFixed = false
+// ?update shows a new version waiting.
+const upd = {
+  current: '0.1.0', latest: new URLSearchParams(location.search).has('update') ? '0.2.0' : '0.1.0', checkedAt: Date.now(),
+  url: 'https://github.com/Naqara-Dev/Hantra/releases/tag/v0.2.0', auto: true, skipped: '', canApply: true, command: '', errorCode: '',
+  notes: 'Faster first deploys on slow connections.\nRoll back from the History page in one click.\nFixes the app log stream on some servers.',
+}
+const updStatus = () => ({ ...upd, available: upd.latest !== upd.current })
 const mcp = { level: new URLSearchParams(location.search).has('mcp') ? 'deploy' : 'off', confirm: true }
 // ?mcp also simulates an assistant asking to deploy a few seconds after load.
 if (new URLSearchParams(location.search).has('mcp')) {
@@ -234,7 +241,20 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   'System.AnswerMCP': (_id: string, allow: boolean) => {
     if (allow) setTimeout(() => Events.Emit('mcp:started', { runId: db.runs[0]?.id ?? '', client: 'Claude Code', action: 'deploy', project: 'Coffee Shop' }), 300)
   },
+  'System.UpdateStatus': () => updStatus(),
+  'System.CheckUpdate': async () => { await wait(700); upd.checkedAt = Date.now(); return updStatus() },
+  'System.ApplyUpdate': async () => {
+    for (let d = 0; d <= 40; d += 4) {
+      Events.Emit('update:progress', { phase: 'download', done: d * 1e6, total: 40e6 })
+      await wait(150)
+    }
+    Events.Emit('update:progress', { phase: 'install', done: 0, total: 0 })
+    await wait(800)
+    throw appError('UPDATE_NO_PERMISSION', { path: '/Applications' })
+  },
   'System.SetSetting': (k: string, v: string) => {
+    if (k === 'update_skip') return void (upd.skipped = v)
+    if (k === 'update_check') return void (upd.auto = v === '1')
     if (k === 'mcp_level') return void (mcp.level = v)
     if (k === 'mcp_confirm') return void (mcp.confirm = v === '1')
     if (k === 'onboarded') db.settings.onboarded = v === '1'

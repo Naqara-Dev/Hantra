@@ -171,6 +171,14 @@ Kunci ke rilis tertentu dengan `sh -s -- --version v0.2.0` atau
 `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Naqara-Dev/Hantra/main/install.ps1))) -Version v0.2.0`.
 Jalankan skripnya lagi untuk meng-update Hantra di tempat.
 
+Hantra juga mengecek versi baru sendiri, dua kali sehari. Kalau ada,
+**Update ke x.y.z** muncul di bagian bawah sidebar: baca apa yang berubah, lalu
+update dan buka ulang, tunda, atau lewati versi itu. Hasil unduhan dicek dengan
+`SHA256SUMS` rilis sebelum ada yang diganti, dan update tidak jalan selama ada
+deploy. Instalasi `.deb` dan `.rpm` diupdate lewat skrip di atas, dan versi
+headless dengan `hantra update`. Pengecekan bisa dimatikan di
+**Pengaturan, Pembaruan**.
+
 | Sistem | Uninstall | Data kamu |
 | --- | --- | --- |
 | macOS | Seret `Hantra.app` ke Trash | `~/Library/Application Support/Hantra` |
@@ -283,8 +291,10 @@ dan app kamu.
   belum ada, Hantra memilih port yang kosong dan tidak pernah 5000 atau 7000,
   yang dipakai AirPlay di macOS.
 - **Tanpa telemetri.** Hantra hanya berkomunikasi dengan Docker, server kamu,
-  git host kamu, dan registry yang menyajikan image dengan versi yang dikunci.
-  Selain itu tidak ada.
+  git host kamu, registry yang menyajikan image dengan versi yang dikunci, dan
+  GitHub untuk mengecek versi baru. Selain itu tidak ada, dan tidak ada data
+  tentang kamu atau proyekmu yang dikirim. Pengecekan versi bisa dimatikan di
+  Pengaturan.
 
 ## Asisten AI
 

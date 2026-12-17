@@ -330,6 +330,11 @@ export interface Settings {
     "kamalImage": string;
     "dataDir": string;
     "onboarded": boolean;
+
+    /**
+     * UpdateCheck: look for new versions by itself. On unless turned off.
+     */
+    "updateCheck": boolean;
 }
 
 export interface StageEvent {
@@ -343,6 +348,36 @@ export interface SystemStatus {
     "kamalImage": string;
     "kamalReady": boolean;
     "vault": vault$0.Status;
+}
+
+/**
+ * UpdateStatus is what the app shows about new versions.
+ */
+export interface UpdateStatus {
+    "current": string;
+    "latest": string;
+    "available": boolean;
+    "url": string;
+    "notes": string;
+    "checkedAt": number;
+
+    /**
+     * check by itself
+     */
+    "auto": boolean;
+
+    /**
+     * a version the user chose to skip
+     */
+    "skipped": string;
+
+    /**
+     * CanApply is false where the app can't replace itself (.deb, .rpm,
+     * a development build); Command then says how to update.
+     */
+    "canApply": boolean;
+    "command": string;
+    "errorCode": string;
 }
 
 /**

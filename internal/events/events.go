@@ -10,6 +10,9 @@ const (
 	AppLogEnded    = "app:log-ended"
 	PullProgress   = "kamal:pull"
 	VaultLocked    = "vault:locked"
+	// New versions of Hantra.
+	UpdateAvailable = "update:available"
+	UpdateProgress  = "update:progress"
 	// Assistant (MCP) access.
 	MCPApproval     = "mcp:approval"
 	MCPApprovalGone = "mcp:approval-gone"

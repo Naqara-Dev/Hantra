@@ -19,6 +19,7 @@ var blocked = map[string]bool{
 	"System.PickFile":          true,
 	"System.SetPortal":         true,
 	"System.SetPortalPassword": true,
+	"System.ApplyUpdate":       true, // replaces the app on the host
 	"Projects.ParseDotenv":     true, // a path on this computer
 	"Projects.InspectFolder":   true, // a path on this computer
 	"Projects.RevealSecret":    true,

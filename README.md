@@ -170,6 +170,14 @@ Pin a release with `sh -s -- --version v0.2.0` or
 `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Naqara-Dev/Hantra/main/install.ps1))) -Version v0.2.0`.
 Running the script again updates Hantra in place.
 
+Hantra also looks for new versions by itself, twice a day. When one is out,
+**Update to x.y.z** shows at the bottom of the sidebar: read what changed, then
+update and restart, wait, or skip that version. The download is checked against
+the release's `SHA256SUMS` before anything is replaced, and nothing runs while a
+deploy is in progress. The `.deb` and `.rpm` installs update through the script
+above, and the headless build with `hantra update`. Turn the check off in
+**Settings, Updates**.
+
 | System | Uninstall | Your data |
 | --- | --- | --- |
 | macOS | Drag `Hantra.app` to the Trash | `~/Library/Application Support/Hantra` |
@@ -277,8 +285,10 @@ Nothing of Hantra runs on the server. It is Docker, kamal-proxy and your apps.
 - **Your computer stays yours too.** If another Kamal setup already runs a
   local registry, Hantra uses it as is instead of replacing it. Otherwise it
   picks a free port and never 5000 or 7000, which macOS gives to AirPlay.
-- **No telemetry.** Hantra talks to Docker, your servers, your git host and the
-  registries that serve its pinned images. Nothing else.
+- **No telemetry.** Hantra talks to Docker, your servers, your git host, the
+  registries that serve its pinned images and GitHub, to look for new versions.
+  Nothing else, and no data about you or your projects. The version check can
+  be turned off in Settings.
 
 ## AI assistants
 

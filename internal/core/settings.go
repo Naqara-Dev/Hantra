@@ -7,6 +7,7 @@ import (
 	"hantra/internal/apperr"
 	"hantra/internal/dockerx"
 	"hantra/internal/events"
+	"hantra/internal/update"
 	"hantra/internal/vault"
 )
 
@@ -16,12 +17,14 @@ type Settings struct {
 	KamalImage string `json:"kamalImage"`
 	DataDir    string `json:"dataDir"`
 	Onboarded  bool   `json:"onboarded"`
+	// UpdateCheck: look for new versions by itself. On unless turned off.
+	UpdateCheck bool `json:"updateCheck"`
 }
 
 func (c *Core) Settings() Settings {
 	all, _ := c.DB.Settings()
 	s := Settings{Language: all["language"], Theme: all["theme"], KamalImage: c.KamalImage(), DataDir: c.DataDir,
-		Onboarded: all["onboarded"] == "1"}
+		Onboarded: all["onboarded"] == "1", UpdateCheck: all["update_check"] != "0"}
 	if s.Theme == "" {
 		s.Theme = "system"
 	}
@@ -48,7 +51,11 @@ func (c *Core) SetSetting(key, value string) error {
 		if !kamalImageRe.MatchString(value) {
 			return apperr.New(apperr.Invalid, "field", key, "reason", "format")
 		}
-	case "onboarded", "mcp_confirm":
+	case "update_skip":
+		if value != "" && !update.Valid(value) {
+			return apperr.New(apperr.Invalid, "field", key, "reason", "format")
+		}
+	case "onboarded", "mcp_confirm", "update_check":
 		if value != "1" && value != "0" {
 			return apperr.New(apperr.Invalid, "field", key, "reason", "format")
 		}

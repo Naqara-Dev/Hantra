@@ -123,7 +123,9 @@ func desktop(dataDir string) {
 		URL:              "/",
 	})
 
+	c.SetupUpdates(app.Version, false, func() { wapp.Quit() })
 	go c.Watch(ctx)
+	go c.WatchUpdates(ctx)
 	if err := c.SyncMCP(app.Version); err != nil {
 		log.Printf("assistant access: %v", err)
 	}

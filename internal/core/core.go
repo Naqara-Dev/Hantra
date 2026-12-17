@@ -30,6 +30,7 @@ type Core struct {
 	pending map[string]string // pending git clone id -> dir
 
 	mcp mcpState
+	upd updateState
 }
 
 type activeRun struct {

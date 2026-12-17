@@ -28,8 +28,22 @@ export function AppVersion(): $CancellablePromise<string> {
     return $Call.ByID(542963433);
 }
 
+/**
+ * ApplyUpdate installs the newest release and restarts Hantra.
+ */
+export function ApplyUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(2502823769);
+}
+
 export function CancelPull(): $CancellablePromise<void> {
     return $Call.ByID(1936016133);
+}
+
+/**
+ * CheckUpdate asks GitHub for the newest release now.
+ */
+export function CheckUpdate(): $CancellablePromise<core$0.UpdateStatus> {
+    return $Call.ByID(2956037917);
 }
 
 /**
@@ -97,4 +111,11 @@ export function Settings(): $CancellablePromise<core$0.Settings> {
 
 export function Status(): $CancellablePromise<core$0.SystemStatus> {
     return $Call.ByID(4145767934);
+}
+
+/**
+ * UpdateStatus returns what the last check for a new version found.
+ */
+export function UpdateStatus(): $CancellablePromise<core$0.UpdateStatus> {
+    return $Call.ByID(2049614239);
 }

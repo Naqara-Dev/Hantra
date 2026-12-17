@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import { isPortal, signOut } from '../portal.svelte'
+  import { updates } from '../stores/update.svelte'
 
   const items: { id: 'projects' | 'servers' | 'vault' | 'history' | 'settings'; icon: string; label: MessageKey }[] = [
     { id: 'projects', icon: 'projects', label: 'nav.projects' },
@@ -50,6 +51,12 @@
   <div class="spacer"></div>
 
   <div class="system">
+    {#if updates.waiting}
+      <button class="sys" onclick={() => (updates.open = true)}>
+        <span class="ico new"><Icon name="download" size={15} /></span>
+        <span class="txt">{t('update.available', { version: updates.status?.latest ?? '' })}</span>
+      </button>
+    {/if}
     {#if vault?.initialized}
       <button class="sys" onclick={() => (canLock ? lock() : router.go({ name: 'vault' }))}
         title={canLock ? t('vault.lockNow') : t('nav.vault')}>
@@ -93,6 +100,7 @@
   .ico { display: grid; place-items: center; width: 16px; color: var(--faint); }
   .ico.ok { color: var(--ok); }
   .ico.bad { color: var(--bad); }
+  .ico.new { color: var(--info); }
   .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { opacity: 0; color: var(--muted); transition: opacity 120ms; }
   .sys:hover .hint { opacity: 1; }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	"hantra/internal/events"
 	"hantra/internal/mcp"
 	"hantra/internal/portal"
+	"hantra/internal/update"
 	"hantra/internal/vault"
 )
 
@@ -34,6 +36,8 @@ Usage:
   hantra assistants <off|read|deploy> [--no-confirm]
                          set AI assistant access (for headless use)
   hantra mcp             connect an AI assistant (started by the assistant)
+  hantra update [--check]
+                         update to the newest release
   hantra version         print the version
 
 Run "hantra serve -h" for the portal's options.
@@ -56,6 +60,8 @@ func command(dataDir, name string, args []string) int {
 		return password(dataDir, args)
 	case "assistants":
 		return assistants(dataDir, args)
+	case "update":
+		return selfUpdate(args)
 	case "version", "--version", "-v":
 		fmt.Println(app.Version)
 		return 0
@@ -152,7 +158,9 @@ Flags:
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	c.SetupUpdates(app.Version, headless, nil)
 	go c.Watch(ctx)
+	go c.WatchUpdates(ctx)
 	_ = c.SyncMCP(app.Version)
 
 	err = gw.Start(portal.Options{Addr: *addr, TLSCert: *cert, TLSKey: *key, NoTLS: *noTLS, Hosts: hosts})
@@ -303,5 +311,81 @@ func assistants(dataDir string, args []string) int {
 		fmt.Println("Assistants can read projects, servers and logs.")
 	}
 	fmt.Println("Start or restart `hantra serve` to apply.")
+	return 0
+}
+
+// selfUpdate replaces this binary with the newest release after checking
+// it against the release's SHA256SUMS.
+func selfUpdate(args []string) int {
+	fl := flag.NewFlagSet("update", flag.ContinueOnError)
+	fl.SetOutput(os.Stderr)
+	checkOnly := fl.Bool("check", false, "only say whether a new version is out")
+	if err := fl.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ua := "Hantra/" + app.Version
+	rel, err := update.Latest(ctx, ua)
+	switch {
+	case errors.Is(err, update.ErrNoRelease):
+		fmt.Println("No release is published yet.")
+		return 0
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "Could not reach GitHub: %v\n", err)
+		return 1
+	case !update.Newer(app.Version, rel.Version):
+		fmt.Printf("Hantra %s is up to date.\n", app.Version)
+		return 0
+	}
+	fmt.Printf("Hantra %s is out (this is %s).\n%s\n", rel.Version, app.Version, rel.URL)
+	if *checkOnly {
+		return 0
+	}
+	plan := update.PlanFor(headless)
+	if plan.Method != update.Binary {
+		if headless {
+			fmt.Printf("Update with:\n  %s\n", update.InstallCommand)
+		} else {
+			fmt.Println("Update from the app: Settings, Updates.")
+		}
+		return 1
+	}
+	dir, err := os.MkdirTemp("", "hantra-update-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	tty := term.IsTerminal(int(os.Stderr.Fd()))
+	file, err := update.Fetch(ctx, rel, plan.Asset, dir, ua, func(done, total int64) {
+		if tty && total > 0 {
+			fmt.Fprintf(os.Stderr, "\rDownloading %d%%", done*100/total)
+		}
+	})
+	if tty {
+		fmt.Fprintln(os.Stderr)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Download failed: %v\n", err)
+		return 1
+	}
+	if _, err := update.Apply(ctx, plan, file); err != nil {
+		if errors.Is(err, update.ErrPermission) {
+			fmt.Fprintf(os.Stderr, "Hantra is installed in %s, which needs admin rights. Run: sudo hantra update\n", filepath.Dir(plan.Target))
+		} else {
+			fmt.Fprintf(os.Stderr, "Could not install the update: %v\n", err)
+		}
+		return 1
+	}
+	fmt.Printf("Updated to %s.", rel.Version)
+	if _, err := os.Stat("/etc/systemd/system/hantra.service"); err == nil {
+		fmt.Println(" Restart the service to use it: sudo systemctl restart hantra")
+	} else {
+		fmt.Println(" Restart hantra serve to use it.")
+	}
 	return 0
 }

@@ -12,6 +12,7 @@
   import CopyField from '../lib/components/CopyField.svelte'
   import PortalSettings from '../lib/components/PortalSettings.svelte'
   import { isPortal } from '../lib/portal.svelte'
+  import { updates } from '../lib/stores/update.svelte'
 
   let err = $state<AppError | null>(null)
   let git: GitAccess | undefined = $state()
@@ -51,6 +52,14 @@
     !mcp ? '' : mcpClient === 'claude'
       ? `claude mcp add hantra -- ${quote(mcp.command)} mcp`
       : JSON.stringify({ mcpServers: { hantra: { command: mcp.command, args: ['mcp'] } } }, null, 2),
+  )
+
+  const upd = $derived(updates.status)
+  const updLine = $derived(
+    !upd ? '' : upd.available ? t('update.statusAvailable', { version: upd.latest })
+      : upd.errorCode ? t('update.statusError')
+      : upd.checkedAt ? t('update.statusLatest', { version: upd.current })
+      : t('update.statusIdle', { version: upd.current }),
   )
 
   async function pull() {
@@ -130,6 +139,20 @@
     </dl>
     {#if err}<ErrorCard error={err} compact />{/if}
   </div>
+
+  {#if upd}
+    <div class="section">
+      <div class="setting">
+        <div><h2>{t('update.settingsTitle')}</h2><p class="small muted">{updLine}</p></div>
+        {#if upd.available}
+          <button class="btn sm primary" onclick={() => (updates.open = true)}>{t('update.see')}</button>
+        {:else}
+          <button class="btn sm" onclick={() => updates.check()} disabled={updates.checking}>{#if updates.checking}<span class="spin"></span>{/if}{t('update.checkNow')}</button>
+        {/if}
+      </div>
+      <label class="check"><input type="checkbox" checked={upd.auto} onchange={(e) => updates.setAuto(e.currentTarget.checked)} />{t('update.auto')}</label>
+    </div>
+  {/if}
 
   <div class="section about">
     <Logo size={32} />

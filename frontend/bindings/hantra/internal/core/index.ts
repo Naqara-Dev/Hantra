@@ -31,5 +31,6 @@ export type {
     Settings,
     StageEvent,
     SystemStatus,
+    UpdateStatus,
     VaultEntry
 } from "./models.js";
