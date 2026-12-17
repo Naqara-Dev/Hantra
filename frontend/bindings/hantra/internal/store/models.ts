@@ -94,4 +94,9 @@ export interface Target {
     "setupDone": boolean;
     "currentVersion": string;
     "createdAt": number;
+
+    /**
+     * RegistryPort is the local registry port of the first deploy, 0 before.
+     */
+    "registryPort": number;
 }

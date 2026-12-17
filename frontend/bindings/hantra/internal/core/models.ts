@@ -41,6 +41,12 @@ export interface DeployOptions {
      * back up a foreign deploy.yml and take over
      */
     "adopt": boolean;
+
+    /**
+     * TakeOver confirms that an app on the server with the same service
+     * name is this app, deployed before from another computer.
+     */
+    "takeOver": boolean;
 }
 
 export interface DotenvEntry {

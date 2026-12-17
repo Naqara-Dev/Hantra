@@ -72,7 +72,8 @@ M = {
 "projects.subtitle": ("Apps you deploy from this computer.", "App yang kamu deploy dari komputer ini."),
 "projects.add": ("Add project", "Tambah proyek"),
 "projects.emptyTitle": ("No projects yet", "Belum ada proyek"),
-"projects.emptyText": ("Pick a folder or a git repo. Hantra detects the framework and writes the Dockerfile for you.", "Pilih folder atau repo git. Hantra mengenali framework-nya dan membuatkan Dockerfile untukmu."),
+"projects.emptyText": ("Pick a folder, a git repo or a ready-made image. Hantra detects the framework and writes the Dockerfile for you.", "Pilih folder, repo git, atau image siap pakai. Hantra mengenali framework-nya dan membuatkan Dockerfile untukmu."),
+"projects.emptyText@portal": ("Pick a git repo or a ready-made image. Hantra detects the framework and writes the Dockerfile for you.", "Pilih repo git atau image siap pakai. Hantra mengenali framework-nya dan membuatkan Dockerfile untukmu."),
 "projects.destination": ("Destination", "Tujuan"),
 "projects.noServer": ("No server chosen", "Belum pilih server"),
 "projects.neverDeployed": ("Not deployed yet", "Belum pernah deploy"),
@@ -242,6 +243,9 @@ M = {
 "configEdited.overwrite": ("Replace and deploy", "Ganti lalu deploy"),
 "configForeign.title": ("This project already has its own Kamal config", "Proyek ini sudah punya config Kamal sendiri"),
 "configForeign.text": ("Hantra renames {path} as a backup and writes a new one. Your original stays in the same folder.", "Hantra mengubah {path} jadi file cadangan lalu menulis config baru. File asli kamu tetap ada di folder yang sama."),
+"serviceTaken.title": ("The server already runs an app called {service}", "Server sudah menjalankan app bernama {service}"),
+"serviceTaken.text": ("If it's this app, deployed before from another computer, continue and Hantra takes it over. If it's a different app, cancel and change the service name under Configuration, Advanced.", "Kalau itu app ini juga, yang dulu di-deploy dari komputer lain, lanjutkan saja dan Hantra akan mengambil alih. Kalau app lain, batalkan lalu ganti nama service di Konfigurasi, Lanjutan."),
+"serviceTaken.confirm": ("It's this app, continue", "Ini app yang sama, lanjut"),
 "configForeign.adopt": ("Keep a backup and continue", "Simpan cadangan lalu lanjut"),
 "rollback.title": ("Roll back to this version?", "Kembalikan ke versi ini?"),
 "rollback.text": ("Version {version} goes live again. Nothing is rebuilt.", "Versi {version} akan live lagi tanpa build ulang."),
@@ -464,6 +468,7 @@ ERR = {
 "DOCKER_NOT_RUNNING": (("Docker isn't running on your computer.", "Open Docker Desktop, then click Check again."), ("Docker di komputermu belum berjalan.", "Buka Docker Desktop, lalu klik Cek lagi.")),
 "KAMAL_IMAGE_MISSING": (("The deploy engine couldn't be downloaded.", "Check your internet connection and try again."), ("Mesin deploy belum bisa diunduh.", "Cek koneksi internet lalu coba lagi.")),
 "SSH_UNREACHABLE": (("Can't reach the server.", "Check the IP, make sure the server is on and the SSH port is open in its firewall."), ("Server tidak bisa dihubungi.", "Cek IP, pastikan server menyala dan port SSH terbuka di firewall.")),
+"SSH_PASSWORD_REJECTED": (("That password didn't work for {user}.", "Check it in your VPS provider's dashboard. If the provider turned off password login, use the web console option instead."), ("Password untuk {user} tidak cocok.", "Cek di dashboard penyedia VPS kamu. Kalau login dengan password dimatikan, pakai opsi konsol web.")),
 "SSH_AUTH_FAILED": (("The server rejected the access key.", "Check the user, then install the key again."), ("Server menolak kunci akses.", "Cek user, lalu pasang ulang kunci.")),
 "HOST_KEY_CHANGED": (("The server's identity changed.", "Only continue if you just reinstalled this server. Otherwise someone may be impersonating it."), ("Identitas server berubah.", "Lanjutkan hanya kalau kamu baru reinstall server ini. Kalau tidak, bisa jadi ada server lain yang menyamar.")),
 "HOST_KEY_UNKNOWN": (("The server's identity hasn't been confirmed.", "Confirm the fingerprint before connecting."), ("Identitas server belum dikonfirmasi.", "Konfirmasi fingerprint sebelum terhubung.")),
@@ -488,6 +493,7 @@ ERR = {
 "NOT_FOUND": (("That item no longer exists.", ""), ("Item itu sudah tidak ada.", "")),
 "INVALID_INPUT": (("Some fields need fixing.", "Check the highlighted field."), ("Ada isian yang perlu diperbaiki.", "Cek kolom yang ditandai.")),
 "BUSY": (("Something is already running for this project.", "Wait for it to finish."), ("Masih ada proses berjalan untuk proyek ini.", "Tunggu sampai selesai.")),
+"REMOTE_DOCKER_DENIED": (("{user} isn't allowed to use Docker on the server.", "Run sudo usermod -aG docker {user} once on the server, then deploy again."), ("{user} belum boleh memakai Docker di server.", "Jalankan sudo usermod -aG docker {user} sekali di server, lalu deploy lagi.")),
 "REMOTE_DOCKER_MISSING": (("Docker isn't installed on the server.", "Log in as root for the first deploy, or install Docker and add {user} to the docker group."), ("Docker belum terpasang di server.", "Login sebagai root untuk deploy pertama, atau pasang Docker dan masukkan {user} ke grup docker.")),
 "SERVER_NOT_READY": (("The server isn't ready yet.", "Open the server and finish installing the access key."), ("Server belum siap.", "Buka halaman server, lalu pasang kunci aksesnya sampai selesai.")),
 "FOLDER_MISSING": (("The project folder can't be found.", "It may have moved. Choose the folder again: {path}"), ("Folder proyek tidak ditemukan.", "Mungkin sudah dipindah. Pilih ulang foldernya: {path}")),
@@ -556,8 +562,8 @@ M.update({
 "invalid.tooShort": ("{field} is too short (min {min}).", "{field} terlalu pendek (min {min})."),
 "invalid.format": ("{field} doesn't look right.", "Format {field} tidak valid."),
 "invalid.range": ("{field} must be between {min} and {max}.", "{field} harus di antara {min} dan {max}."),
-"invalid.reserved": ("This {field} is reserved. Pick another one.", "{field} ini sudah dipakai sistem. Pilih yang lain."),
-"invalid.duplicate": ("This {field} is already used.", "{field} ini sudah dipakai."),
+"invalid.reserved": ("{field} is reserved. Pick another one.", "{field} ini sudah dipakai sistem. Pilih yang lain."),
+"invalid.duplicate": ("{field} is already in use.", "{field} ini sudah dipakai."),
 "invalid.scheme": ("{field} uses an address type Hantra doesn't accept. Use https:// or SSH.", "Jenis alamat {field} tidak didukung. Pakai https:// atau SSH."),
 "invalid.credentialsInUrl": ("Remove the token or password from the URL and add it as Git access instead.", "Hapus token atau password dari URL, lalu tambahkan sebagai akses git."),
 "invalid.hostMismatch": ("This access is for {credHost}, but the repository is on {repoHost}.", "Akses ini untuk {credHost}, tapi repo ada di {repoHost}."),
@@ -571,6 +577,7 @@ M.update({
 "invalid.notDeployed": ("Deploy the app first.", "Deploy app-nya dulu."),
 "invalid.isCurrent": ("That version is already live.", "Versi itu sedang berjalan."),
 "invalid.mismatch": ("The two values don't match.", "Kedua isian tidak sama."),
+"invalidHint.serverAdded": ("You added it before as {name}. Open it under Servers to finish the setup.", "Server ini sudah ditambahkan sebagai {name}. Buka di menu Server untuk menyelesaikan setup."),
 "invalidHint.ip": ("For an IP address, leave the domain empty.", "Untuk alamat IP, kosongkan domain."),
 "invalidHint.punycode": ("Use the punycode form (xn--...).", "Pakai bentuk punycode (xn--...)."),
 
@@ -667,6 +674,7 @@ M.update({
 "ready.key.server": ("Connection to the server", "Koneksi ke server"),
 "ready.key.serverDocker": ("Docker on the server", "Docker di server"),
 "ready.key.service": ("App name on the server", "Nama app di server"),
+"ready.key.appKey": ("App key", "Kunci app"),
 "ready.key.ports": ("Web ports 80 and 443", "Port web 80 dan 443"),
 "ready.key.disk": ("Disk space on the server", "Ruang disk server"),
 "ready.key.proxy": ("Web proxy (kamal-proxy)", "Proxy web (kamal-proxy)"),
@@ -678,6 +686,7 @@ M.update({
 "ready.ok.server": ("{server} answers over SSH", "{server} bisa dihubungi lewat SSH"),
 "ready.ok.serverDocker": ("Installed, version {version}", "Terpasang, versi {version}"),
 "ready.ok.service": ("{service} is free", "{service} belum dipakai"),
+"ready.ok.appKey": ("{name} is set", "{name} sudah diisi"),
 "ready.ok.ports": ("Free for your app", "Siap dipakai app kamu"),
 "ready.ok.disk": ("{free} free", "Sisa {free}"),
 "ready.ok.proxy": ("Running", "Berjalan"),
@@ -689,6 +698,7 @@ M.update({
 "readyNote.serverDocker.needsCurl": ("Docker isn't there and curl is missing, so it can't be installed for you. Install curl once on the server:", "Docker belum ada dan curl juga belum terpasang, jadi Docker tidak bisa dipasang otomatis. Pasang curl sekali di server:"),
 "readyNote.serverDocker.notRoot": ("Docker isn't installed and {user} isn't root. Run this once on the server, then check again:", "Docker belum terpasang dan {user} bukan root. Jalankan ini sekali di server, lalu cek lagi:"),
 "readyNote.serverDocker.noGroup": ("{user} isn't allowed to use Docker yet. Run this once on the server, log in again, then check again:", "{user} belum boleh memakai Docker. Jalankan ini sekali di server, login ulang, lalu cek lagi:"),
+"readyNote.appKey.missing": ("The app won't start without {name}. Add it as a secret.", "App tidak akan jalan tanpa {name}. Tambahkan sebagai rahasia."),
 "readyNote.proxy.willInstall": ("Not there yet. It's set up on the first deploy.", "Belum ada. Nanti dipasang otomatis di deploy pertama."),
 "readyNote.proxy.proxyDown": ("Stopped. The next deploy starts it again.", "Sedang mati. Deploy berikutnya akan menyalakannya lagi."),
 "readyNote.disk.diskLow": ("Only {free} left. Clean up old versions soon.", "Tinggal {free}. Sebaiknya bersihkan versi lama."),
@@ -700,6 +710,7 @@ M.update({
 "ready.fix.unlock": ("Unlock vault", "Buka vault"),
 "ready.fix.openConfig": ("Fix in Configuration", "Atur di Konfigurasi"),
 "ready.fix.openServer": ("Open server", "Buka server"),
+"ready.fix.openEnv": ("Add in Env", "Tambah di Env"),
 "ready.fix.prune": ("Clean up", "Bersihkan"),
 })
 
@@ -761,6 +772,7 @@ M.update({
 "portal.signOut": ("Sign out", "Keluar"),
 "portal.offline": ("Can't reach Hantra. Is it still running?", "Hantra tidak terjangkau. Masih menyala?"),
 "portal.revealHere": ("Secret values only show on the computer that runs Hantra.", "Nilai rahasia hanya tampil di komputer yang menjalankan Hantra."),
+"portal.tagOnly": ("From here you can change the tag. A different image is set on the computer that runs Hantra.", "Dari sini kamu bisa ganti tag-nya. Image lain diatur di komputer yang menjalankan Hantra."),
 "portal.changeOnHost": ("Change this on the computer that runs Hantra.", "Ubah ini di komputer yang menjalankan Hantra."),
 })
 
@@ -773,7 +785,9 @@ ERR.update({
 "PORTAL_NO_PASSWORD": (("Set a password first.", ""), ("Buat password dulu.", "")),
 "PORTAL_OFFLINE": (("Can't reach Hantra.", "Check that it is still running and that you are on the same network."), ("Hantra tidak terjangkau.", "Pastikan masih menyala dan kamu di jaringan yang sama.")),
 "CONFIG_LINK": (("{path} in the project is a link.", "Hantra only writes real files inside the project folder. Replace the link with a normal file or folder."), ("{path} di proyek ini berupa link.", "Hantra hanya menulis file asli di dalam folder proyek. Ganti link itu dengan file atau folder biasa.")),
-"SERVICE_TAKEN": (("Another app on this server already uses the name {service}.", "Rename the project so the two apps don't overwrite each other."), ("Sudah ada app lain di server ini dengan nama {service}.", "Ganti nama proyek supaya kedua app tidak saling menimpa.")),
+"REGISTRY_PORT_TAKEN": (("Another Kamal project on this computer runs its local registry on port {port}.", "This app was deployed through port {want}. Remove that registry with docker rm -f kamal-docker-registry and deploy again. It only holds copies of images, and the other project recreates it when it deploys."), ("Proyek Kamal lain di komputer ini menjalankan registry lokal di port {port}.", "App ini dulu di-deploy lewat port {want}. Hapus registry itu dengan docker rm -f kamal-docker-registry lalu deploy lagi. Isinya hanya salinan image, dan proyek lain akan membuatnya lagi saat deploy.")),
+"APP_NOT_RUNNING": (("The app isn't running on the server right now.", "Deploy it, or restart it from Operations, then open the logs again."), ("App sedang tidak berjalan di server.", "Deploy dulu, atau restart dari Operasi, lalu buka log lagi.")),
+"SERVICE_TAKEN": (("The server already runs an app called {service}.", "If it's a different app, change the service name under Configuration, Advanced, so the two don't replace each other."), ("Server sudah menjalankan app bernama {service}.", "Kalau itu app lain, ganti nama service di Konfigurasi, Lanjutan, supaya keduanya tidak saling menimpa.")),
 })
 
 # frameworks
@@ -835,6 +849,19 @@ M.update({
 })
 
 M["error.technical"] = ("Technical details", "Lihat detail teknis")
+# Web portal variants: shown instead of the plain key in a browser, where
+# "this computer" would mean the user's phone.
+M.update({
+"onboard.intro@portal": ("Hantra builds your app on the computer that runs it and delivers it to your own server. No terminal, no YAML.", "Hantra build app kamu di komputer tempat Hantra berjalan, lalu mengirimnya ke server kamu sendiri. Tanpa terminal, tanpa YAML."),
+"onboard.docker.title@portal": ("Docker on the Hantra computer", "Docker di komputer Hantra"),
+"onboard.docker.text@portal": ("Hantra builds your app with Docker on the computer that runs it, so your server doesn't have to. Docker Desktop and OrbStack both work.", "Hantra build app kamu dengan Docker di komputer tempat Hantra berjalan, jadi server kamu tidak perlu. Docker Desktop dan OrbStack sama-sama bisa."),
+"onboard.vault.text@portal": ("Server access keys, git tokens and app secrets are kept encrypted in a vault on the computer that runs Hantra. Choose how to unlock it.", "Kunci akses server, token git, dan rahasia app disimpan terenkripsi di vault pada komputer tempat Hantra berjalan. Pilih cara membukanya."),
+"projects.subtitle@portal": ("Apps you deploy with Hantra.", "App yang kamu deploy dengan Hantra."),
+"vault.subtitle@portal": ("Every secret Hantra keeps, encrypted on the computer that runs it.", "Semua rahasia yang disimpan Hantra, terenkripsi di komputer tempat Hantra berjalan."),
+"ready.subtitle@portal": ("Hantra checks its own computer and the server first, so the deploy has no surprises.", "Hantra cek komputernya sendiri dan server dulu, supaya deploy tidak ada kejutan."),
+"ready.key.laptopDocker@portal": ("Docker on the Hantra computer", "Docker di komputer Hantra"),
+})
+
 for code, ((en_t, en_h), (id_t, id_h)) in ERR.items():
     M[f"error.{code}.title"] = (en_t, id_t)
     if en_h:

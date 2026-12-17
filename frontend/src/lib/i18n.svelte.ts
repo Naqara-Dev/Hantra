@@ -1,5 +1,6 @@
 import en from '../../messages/en.json'
 import id from '../../messages/id.json'
+import { isPortal } from './portal.svelte'
 
 export type Locale = 'id' | 'en'
 export type MessageKey = keyof typeof en
@@ -7,6 +8,10 @@ export type MessageKey = keyof typeof en
 const catalogs: Record<Locale, Record<string, string>> = { en, id }
 
 const state = $state<{ locale: Locale }>({ locale: 'en' })
+
+// Relative times ("2 minutes ago") read this so they move on their own.
+const clock = $state({ now: Date.now() })
+if (typeof window !== 'undefined') setInterval(() => (clock.now = Date.now()), 20_000)
 
 export const i18n = {
   get locale() {
@@ -23,15 +28,26 @@ function interpolate(text: string, params?: Record<string, unknown>) {
   return text.replace(/\{(\w+)\}/g, (m, k) => (params[k] === undefined || params[k] === null ? m : String(params[k])))
 }
 
+// In the web portal "this computer" would mean the phone or laptop in the
+// user's hand, so some texts have a "key@portal" variant that names the
+// computer that runs Hantra instead.
+function lookup(key: string): string | undefined {
+  const cat = catalogs[state.locale]
+  if (isPortal) {
+    const v = cat[key + '@portal'] ?? catalogs.en[key + '@portal']
+    if (v !== undefined) return v
+  }
+  return cat[key] ?? catalogs.en[key]
+}
+
 /** Translate a known key. */
 export function t(key: MessageKey, params?: Record<string, unknown>): string {
-  const text = catalogs[state.locale][key] ?? catalogs.en[key] ?? key
-  return interpolate(text, params)
+  return interpolate(lookup(key) ?? key, params)
 }
 
 /** Translate a key built at runtime (error codes, stages). */
 export function tk(key: string, params?: Record<string, unknown>, fallback?: string): string {
-  const text = catalogs[state.locale][key] ?? catalogs.en[key]
+  const text = lookup(key)
   if (text === undefined) return fallback ?? key
   return interpolate(text, params)
 }
@@ -49,7 +65,7 @@ export function fmtDate(ms: number): string {
 
 export function fmtRelative(ms: number): string {
   if (!ms) return ''
-  const diff = (ms - Date.now()) / 1000
+  const diff = (ms - Math.max(clock.now, Date.now())) / 1000
   const rtf = new Intl.RelativeTimeFormat(tag(), { numeric: 'auto' })
   const abs = Math.abs(diff)
   if (abs < 45) return rtf.format(Math.round(diff), 'second')

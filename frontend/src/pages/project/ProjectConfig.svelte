@@ -129,8 +129,8 @@
   {/if}
 
   {#if isImage}
-    <Field label={t('project.image')} hint={isPortal ? t('portal.changeOnHost') : t('addProject.imageHint')} id="c-image" error={msg('image')}>
-      <input id="c-image" class="input mono" bind:value={form.image} readonly={isPortal} spellcheck="false" autocomplete="off" aria-invalid={!!msg('image')} />
+    <Field label={t('project.image')} hint={isPortal ? t('portal.tagOnly') : t('addProject.imageHint')} id="c-image" error={msg('image')}>
+      <input id="c-image" class="input mono" bind:value={form.image} spellcheck="false" autocomplete="off" aria-invalid={!!msg('image')} />
     </Field>
   {:else if project.sourceType === 'local'}
     <Field label={t('project.folder')} hint={isPortal ? t('portal.changeOnHost') : ''} id="c-folder" error={fieldError(err, 'localPath')}>

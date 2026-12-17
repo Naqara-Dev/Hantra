@@ -34,6 +34,7 @@
   let dnsDialog = $state<AppError | null>(null)
   let editedDialog = $state<AppError | null>(null)
   let foreignDialog = $state<AppError | null>(null)
+  let takenDialog = $state<AppError | null>(null)
   let rollbackTo = $state<Run | null>(null)
 
   // Pre-deploy checklist
@@ -64,12 +65,12 @@
     })
   })
 
-  async function deploy(opts: { overwrite?: boolean; skipDns?: boolean; adopt?: boolean } = {}) {
+  async function deploy(opts: { overwrite?: boolean; skipDns?: boolean; adopt?: boolean; takeOver?: boolean } = {}) {
     if (!project?.target) return
     error = null
     starting = true
     try {
-      const runId = await Deploys.Deploy(project.target.id, { overwrite: !!opts.overwrite, skipDns: !!opts.skipDns, adopt: !!opts.adopt })
+      const runId = await Deploys.Deploy(project.target.id, { overwrite: !!opts.overwrite, skipDns: !!opts.skipDns, adopt: !!opts.adopt, takeOver: !!opts.takeOver })
       live = await runs.track(runId)
       tab = 'overview'
     } catch (e) {
@@ -77,6 +78,7 @@
       if (err.code === 'DNS_NOT_POINTED') dnsDialog = err
       else if (err.code === 'CONFIG_EDITED') editedDialog = err
       else if (err.code === 'CONFIG_FOREIGN') foreignDialog = err
+      else if (err.code === 'SERVICE_TAKEN') takenDialog = err
       else if (err.code === 'VAULT_LOCKED') await app.refresh()
       else error = err
     } finally {
@@ -137,6 +139,10 @@
         case 'openConfig':
           readyOpen = false
           tab = 'config'
+          return
+        case 'openEnv':
+          readyOpen = false
+          tab = 'env'
           return
         case 'openServer':
           readyOpen = false
@@ -269,7 +275,7 @@
             <dt>{t('project.server')}</dt>
             <dd>{#if project.serverName}<button class="link" onclick={() => router.go({ name: 'server', id: target!.serverId })}>{project.serverName}</button> <span class="muted mono small">{project.serverHost}</span>{:else}<span class="muted">{t('projects.noServer')}</span>{/if}</dd>
             <dt>{t('project.address')}</dt>
-            <dd>{#if project.url}<a href={project.url} target="_blank" rel="noreferrer" class="mono">{project.url.replace(/^https?:\/\//, '')}</a>{#if !target?.domain}<span class="muted small"> {t('project.ipOnly')}</span>{/if}{:else}<span class="muted">{t('common.none')}</span>{/if}</dd>
+            <dd>{#if project.url}<a href={project.url} target="_blank" rel="noreferrer" class="mono">{project.url.replace(/^https?:\/\//, '')}</a>{#if !target?.domain}{' '}<span class="muted small">{t('project.ipOnly')}</span>{/if}{:else}<span class="muted">{t('common.none')}</span>{/if}</dd>
             <dt>{t('project.liveVersion')}</dt>
             <dd>{#if target?.currentVersion}<span class="mono">{target.currentVersion}</span>{:else}<span class="muted">{t('projects.neverDeployed')}</span>{/if}</dd>
             <dt>{t('project.lastDeploy')}</dt>
@@ -350,6 +356,11 @@
 <ConfirmDialog open={!!foreignDialog} oncancel={() => (foreignDialog = null)} title={t('configForeign.title')} confirmLabel={t('configForeign.adopt')}
   onconfirm={() => { foreignDialog = null; deploy({ adopt: true }) }}>
   <p>{t('configForeign.text', { path: foreignDialog?.params.path ?? '' })}</p>
+</ConfirmDialog>
+
+<ConfirmDialog open={!!takenDialog} oncancel={() => (takenDialog = null)} title={t('serviceTaken.title', { service: takenDialog?.params.service ?? '' })} confirmLabel={t('serviceTaken.confirm')}
+  onconfirm={() => { takenDialog = null; deploy({ takeOver: true }) }}>
+  <p>{t('serviceTaken.text')}</p>
 </ConfirmDialog>
 
 <ConfirmDialog open={!!rollbackTo} oncancel={() => (rollbackTo = null)} title={t('rollback.title')} confirmLabel={t('history.rollback')} onconfirm={rollback}>

@@ -26,6 +26,7 @@
   let deleteOpen = $state(false)
   let revoke = $state(true)
   let installOpen = $state(false)
+  let installErr = $state<AppError | null>(null)
   let password = $state('')
   let command = $state('')
   let scanned = $state<HostKeyInfo | null>(null)
@@ -84,14 +85,20 @@
   async function install() {
     busy = true
     err = null
+    installErr = null
     try {
       server = await Servers.InstallKey(id, password)
       password = ''
       installOpen = false
       toasts.push(t('servers.testOk'))
     } catch (e) {
-      err = toAppError(e)
-      installOpen = false
+      const ae = toAppError(e)
+      // A mistyped password is fixed right in the dialog.
+      if (ae.code === 'SSH_PASSWORD_REJECTED') installErr = ae
+      else {
+        err = ae
+        installOpen = false
+      }
     } finally {
       busy = false
     }
@@ -237,6 +244,7 @@
 
 <Dialog bind:open={installOpen} title={t('servers.reinstallKey')}>
   <Field label={t('addServer.password', { user: server?.user ?? 'root' })} hint={t('addServer.passwordHint')} id="i-pw"><SecretInput id="i-pw" bind:value={password} onenter={install} /></Field>
+  {#if installErr}<ErrorCard error={installErr} compact />{/if}
   {#snippet actions()}
     <button class="btn" onclick={() => (installOpen = false)}>{t('common.cancel')}</button>
     <button class="btn primary" onclick={install} disabled={!password || busy}>{t('addServer.installKey')}</button>

@@ -422,7 +422,10 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       ok('source', { path: p?.localPath ?? '', image: p?.image ?? '' }, p?.sourceType ?? 'local'),
       ok('files'),
       ok('server', { server: p?.serverName ?? '', host: p?.serverHost ?? '' }),
-      bad ? { key: 'serverDocker', state: 'fail', code: 'REMOTE_DOCKER_MISSING', note: 'noGroup', fix: '', params: { user: 'deploy' } } : ok('serverDocker', { version: '28.5.1' }),
+      bad ? { key: 'serverDocker', state: 'fail', code: 'REMOTE_DOCKER_DENIED', note: 'noGroup', fix: '', params: { user: 'deploy' } } : ok('serverDocker', { version: '28.5.1' }),
+      p?.target?.setupDone ? { key: 'service', state: 'skip', code: '', note: '', fix: '', params: {} }
+        : bad ? { key: 'service', state: 'warn', code: 'SERVICE_TAKEN', note: '', fix: '', params: { service: p?.target?.serviceName ?? 'app' } }
+        : ok('service', { service: p?.target?.serviceName ?? 'app' }),
       bad ? { key: 'ports', state: 'fail', code: 'PORT_IN_USE', note: '', fix: '', params: { port: '80' } } : ok('ports'),
       bad ? { key: 'disk', state: 'warn', code: '', note: 'diskLow', fix: 'prune', params: { free: '1480' } } : ok('disk', { free: '51234' }),
       p?.target?.setupDone ? ok('proxy') : ok('proxy', {}, 'willInstall'),
