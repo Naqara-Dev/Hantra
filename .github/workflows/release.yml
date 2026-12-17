@@ -1,0 +1,315 @@
+name: Release
+
+# Push a tag like v0.2.0 to build every installer and publish a GitHub Release.
+# Asset names carry no version, so ".../releases/latest/download/<name>" always
+# points at the newest build (install.sh and install.ps1 rely on this).
+#
+# Signing is optional. Without these secrets the builds are unsigned:
+#   macOS:   MACOS_CERTIFICATE (base64 .p12), MACOS_CERTIFICATE_PASSWORD,
+#            MACOS_SIGNING_IDENTITY, MACOS_NOTARY_APPLE_ID,
+#            MACOS_NOTARY_TEAM_ID, MACOS_NOTARY_PASSWORD
+#   Windows: WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "26.8.2"
+  WAILS_VERSION: "v3.1.0"
+  NSIS_VERSION: "3.13.0"
+
+jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - id: v
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="${TAG#v}"
+          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $TAG is not a version like v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$v" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+  macos:
+    name: macOS (universal)
+    needs: meta
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+      MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+      MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+      MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@"$WAILS_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Build the app bundle
+        run: wails3 task darwin:package:universal VERSION="$VERSION"
+      - name: Sign with Developer ID
+        if: env.MACOS_CERTIFICATE != ''
+        run: |
+          kc="$RUNNER_TEMP/build.keychain-db"
+          kcpass="$(openssl rand -hex 24)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          codesign --force --deep --options runtime --timestamp --sign "$MACOS_SIGNING_IDENTITY" bin/Hantra.app
+          codesign --verify --deep --strict bin/Hantra.app
+      - name: Build the disk image
+        run: wails3 task darwin:create:dmg
+      - name: Notarize
+        if: env.MACOS_CERTIFICATE != '' && env.MACOS_NOTARY_APPLE_ID != ''
+        run: |
+          codesign --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" bin/Hantra.dmg
+          xcrun notarytool submit bin/Hantra.dmg --wait \
+            --apple-id "$MACOS_NOTARY_APPLE_ID" --team-id "$MACOS_NOTARY_TEAM_ID" --password "$MACOS_NOTARY_PASSWORD"
+          xcrun stapler staple bin/Hantra.dmg
+      - name: Collect
+        run: |
+          mkdir -p out
+          mv bin/Hantra.dmg out/Hantra-macos-universal.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: out/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows (amd64)
+    needs: meta
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install NSIS
+        run: |
+          choco install nsis --version="$NSIS_VERSION" -y --no-progress
+          echo "C:\\Program Files (x86)\\NSIS" >> "$GITHUB_PATH"
+      - name: Install the Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@"$WAILS_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Build the installer
+        run: wails3 task windows:package VERSION="$VERSION" ARCH=amd64
+      - name: Collect
+        run: |
+          mkdir -p out
+          mv bin/hantra-amd64-installer.exe out/Hantra-windows-amd64-setup.exe
+      - name: Sign
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD out\Hantra-windows-amd64-setup.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item $pfx
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: out/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      GOARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Webview headers and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config file libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Install the Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@"$WAILS_VERSION"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Stamp the package version
+        run: |
+          sed -i "s/^version: .*/version: \"$VERSION\"/" build/linux/nfpm/nfpm.yaml
+          grep -n '^version:' build/linux/nfpm/nfpm.yaml
+      - name: Build AppImage, deb and rpm
+        run: wails3 task linux:package VERSION="$VERSION"
+      - name: Collect
+        run: |
+          mkdir -p out
+          shopt -s nullglob
+          debs=(bin/*.deb); rpms=(bin/*.rpm); imgs=(bin/*.AppImage)
+          [ ${#debs[@]} -eq 1 ] && [ ${#rpms[@]} -eq 1 ] && [ ${#imgs[@]} -eq 1 ] || { ls -la bin; exit 1; }
+          mv "${debs[0]}" "out/hantra-linux-${GOARCH}.deb"
+          mv "${rpms[0]}" "out/hantra-linux-${GOARCH}.rpm"
+          mv "${imgs[0]}" "out/Hantra-linux-${GOARCH}.AppImage"
+          chmod +x "out/Hantra-linux-${GOARCH}.AppImage"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
+  server:
+    name: Headless CLI
+    needs: meta
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Build every target
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p out
+          for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
+            os="${target%/*}"; arch="${target#*/}"
+            dir="$RUNNER_TEMP/hantra-server-$os-$arch"
+            exe=hantra; [ "$os" = windows ] && exe=hantra.exe
+            mkdir -p "$dir"
+            GOOS="$os" GOARCH="$arch" go build -tags server,production -trimpath -buildvcs=false \
+              -ldflags "-s -w -X hantra/internal/app.Version=$VERSION" -o "$dir/$exe" .
+            if [ "$os" = windows ]; then
+              (cd "$dir" && zip -q "$GITHUB_WORKSPACE/out/hantra-server-$os-$arch.zip" "$exe")
+            else
+              tar -C "$dir" -czf "out/hantra-server-$os-$arch.tar.gz" "$exe"
+            fi
+          done
+          ls -la out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [meta, macos, windows, linux, server]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: |
+          cat > notes.md <<'NOTES'
+          ### Install
+
+          macOS and Linux:
+
+          ```sh
+          curl -fsSL https://raw.githubusercontent.com/Naqara-Dev/Hantra/main/install.sh | sh
+          ```
+
+          Windows (PowerShell):
+
+          ```powershell
+          irm https://raw.githubusercontent.com/Naqara-Dev/Hantra/main/install.ps1 | iex
+          ```
+
+          Or download a file below. Check it against `SHA256SUMS`.
+          NOTES
+          flags=(--verify-tag --title "Hantra $TAG" --notes-file notes.md --generate-notes)
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "$TAG" "${flags[@]}" dist/*

@@ -1,33 +1,34 @@
-# Feel free to remove those if you don't want/need to use them.
-# Make sure to check the documentation at https://nfpm.goreleaser.com
-#
-# The lines below are called `modelines`. See `:help modeline`
+# Linux packages (.deb, .rpm, Arch) for the Hantra desktop app.
+# Reference: https://nfpm.goreleaser.com
 
 name: "hantra"
 arch: ${GOARCH}
 platform: "linux"
+# Release builds replace this with the tag (see .github/workflows/release.yml).
 version: "0.1.0"
 section: "default"
 priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
+maintainer: "Naqara Dev"
 description: "Build locally. Deliver anywhere."
 vendor: "Naqara Dev"
-homepage: "https://wails.io"
-license: "MIT"
+homepage: "https://github.com/Naqara-Dev/Hantra"
 release: "1"
 
 contents:
   - src: "./bin/hantra"
-    dst: "/usr/local/bin/hantra"
+    dst: "/usr/bin/hantra"
   - src: "./build/appicon.png"
     dst: "/usr/share/icons/hicolor/128x128/apps/hantra.png"
   - src: "./build/linux/hantra.desktop"
     dst: "/usr/share/applications/hantra.desktop"
 
-# Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
+# GTK4 + WebKitGTK 6.0 (Ubuntu 24.04+, Debian 13+, Fedora 40+).
+# Docker is only suggested: Hantra checks for it and explains how to set it up.
 depends:
   - libgtk-4-1
   - libwebkitgtk-6.0-4
+suggests:
+  - docker.io
 
 # Distribution-specific overrides for different package formats
 overrides:
