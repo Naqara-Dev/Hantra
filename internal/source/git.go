@@ -291,23 +291,32 @@ func Sync(ctx context.Context, dir, rawURL, branch string, auth Auth) (string, e
 		}
 		branch = head.Name().Short()
 	}
+	return checkoutRemote(repo, branch)
+}
+
+// checkoutRemote points the local branch at origin's copy and resets the
+// worktree to it. go-git refuses a branch plus a hash unless the branch is
+// being created, so an existing branch is checked out first and then reset.
+func checkoutRemote(repo *git.Repository, branch string) (string, error) {
 	remoteRef, err := repo.Reference(plumbing.NewRemoteReferenceName("origin", branch), true)
 	if err != nil {
 		return "", apperr.Wrap(apperr.GitBranchNotFound, err, "branch", branch)
 	}
 	wt, err := repo.Worktree()
 	if err != nil {
-		return "", gitErr(err)
+		return "", apperr.Wrap(apperr.GitFailed, err)
 	}
-	err = wt.Checkout(&git.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(branch), Hash: remoteRef.Hash(), Force: true, Create: false})
-	if err != nil {
-		err = wt.Checkout(&git.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(branch), Hash: remoteRef.Hash(), Force: true, Create: true})
-	}
-	if err != nil {
-		return "", gitErr(err)
+	local := plumbing.NewBranchReferenceName(branch)
+	if _, err := repo.Reference(local, false); err == nil {
+		err = wt.Checkout(&git.CheckoutOptions{Branch: local, Force: true})
+		if err != nil {
+			return "", apperr.Wrap(apperr.GitFailed, err)
+		}
+	} else if err := wt.Checkout(&git.CheckoutOptions{Branch: local, Hash: remoteRef.Hash(), Create: true, Force: true}); err != nil {
+		return "", apperr.Wrap(apperr.GitFailed, err)
 	}
 	if err := wt.Reset(&git.ResetOptions{Commit: remoteRef.Hash(), Mode: git.HardReset}); err != nil {
-		return "", gitErr(err)
+		return "", apperr.Wrap(apperr.GitFailed, err)
 	}
 	return remoteRef.Hash().String(), nil
 }
