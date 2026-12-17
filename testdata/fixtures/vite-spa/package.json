@@ -1,0 +1,2 @@
+{ "name": "vite-react", "scripts": { "dev": "vite", "build": "tsc -b && vite build", "preview": "vite preview" },
+  "dependencies": { "react": "19.2.0" }, "devDependencies": { "vite": "8.0.0" } }

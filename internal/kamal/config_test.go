@@ -1,0 +1,122 @@
+package kamal
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"hantra/internal/apperr"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+func golden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	p := filepath.Join("testdata", name+".golden")
+	if *update {
+		if err := os.WriteFile(p, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("missing golden %s (run go test -update): %v", p, err)
+	}
+	if string(want) != string(got) {
+		t.Fatalf("%s differs.\n--- want\n%s\n--- got\n%s", name, want, got)
+	}
+}
+
+func fileByPath(files []File, p string) []byte {
+	for _, f := range files {
+		if f.Path == p {
+			return f.Content
+		}
+	}
+	return nil
+}
+
+func TestRenderWithDomain(t *testing.T) {
+	files, err := Render(Input{
+		Service: "shop", Host: "203.0.113.10", Domain: "shop.example.com", SSL: true, AppPort: 3000,
+		HealthPath: "/", Arch: "amd64", SSHUser: "root", SSHPort: 22,
+		EnvClear:   map[string]string{"NODE_ENV": "production", "NEXT_PUBLIC_API_URL": "https://api.example.com"},
+		SecretKeys: []string{"DATABASE_URL", "AUTH_SECRET"},
+		Framework:  "nextjs", PackageManager: "pnpm", HasBuild: true, NextStandalone: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "deploy_domain.yml", fileByPath(files, PathDeploy))
+	golden(t, "secrets_domain", fileByPath(files, PathSecrets))
+	golden(t, "dockerfile_nextjs", fileByPath(files, PathDockerfile))
+}
+
+func TestRenderNoDomainExistingDockerfile(t *testing.T) {
+	files, err := Render(Input{
+		Service: "api", Host: "198.51.100.7", AppPort: 8080, Arch: "arm64", SSHUser: "deploy", SSHPort: 2222,
+		DockerfileMode: "existing", SSL: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("existing Dockerfile must not generate Dockerfile.hantra, got %d files", len(files))
+	}
+	golden(t, "deploy_nodomain.yml", fileByPath(files, PathDeploy))
+}
+
+func TestServiceName(t *testing.T) {
+	for in, want := range map[string]string{"My Shop!": "my-shop", "123app": "app-123app", "  ": "app", "next_app.v2": "next-app-v2"} {
+		if got := ServiceName(in); got != want {
+			t.Errorf("ServiceName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestOwnershipChecks(t *testing.T) {
+	dir := t.TempDir()
+	files, _ := Render(Input{Service: "a", Host: "1.2.3.4", AppPort: 3000, Framework: "static"})
+	if err := Check(dir, files, nil); err != nil {
+		t.Fatal(err)
+	}
+	managed, err := Write(dir, files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rewriting the same content is fine.
+	if err := Check(dir, files, managed); err != nil {
+		t.Fatal(err)
+	}
+	// The user edits deploy.yml by hand.
+	p := filepath.Join(dir, "config", "deploy.yml")
+	b, _ := os.ReadFile(p)
+	_ = os.WriteFile(p, append(b, []byte("# my tweak\n")...), 0o644)
+	files2, _ := Render(Input{Service: "a", Host: "1.2.3.5", AppPort: 3000, Framework: "static"})
+	if err := Check(dir, files2, managed); !apperr.Is(err, apperr.ConfigEdited) {
+		t.Fatalf("expected CONFIG_EDITED, got %v", err)
+	}
+	// A deploy.yml written by someone else.
+	_ = os.WriteFile(p, []byte("service: mine\n"), 0o644)
+	if err := Check(dir, files2, managed); !apperr.Is(err, apperr.ConfigForeign) {
+		t.Fatalf("expected CONFIG_FOREIGN, got %v", err)
+	}
+	im, err := Import(dir)
+	if err != nil || im.Service != "mine" {
+		t.Fatalf("import: %+v %v", im, err)
+	}
+}
+
+func TestDockerignoreNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte("mine\n"), 0o644)
+	files, _ := Render(Input{Service: "a", Host: "h", AppPort: 1, Framework: "static"})
+	if _, err := Write(dir, files, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, ".dockerignore"))
+	if string(b) != "mine\n" {
+		t.Fatal(".dockerignore was overwritten")
+	}
+}

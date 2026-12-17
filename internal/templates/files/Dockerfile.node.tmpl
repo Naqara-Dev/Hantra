@@ -1,0 +1,11 @@
+{{template "header" .}}
+{{template "deps" .}}
+{{template "build" .}}
+FROM {{.NodeImage}} AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT={{.Port}}
+COPY --from=build --chown=node:node /app ./
+USER node
+EXPOSE {{.Port}}
+CMD ["npm", "run", "start"]
