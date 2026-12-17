@@ -275,7 +275,11 @@ dan app kamu.
   tidak ada app lain di server yang memakai nama yang sama dan tidak ada yang
   memakai port 80 dan 443. Hantra hanya menambah dan menghapus baris SSH key
   miliknya sendiri, dan tidak pernah meninggalkan `authorized_keys` setengah
-  jadi. Config web server dan app lain tidak disentuh.
+  jadi. Menghapus app hanya menghapus app itu; kamal-proxy dan app lain tetap
+  jalan. Kalau namanya sudah dipakai, Hantra bertanya dulu sebelum
+  menggantinya. Config web server dan app lain tidak disentuh.
+- **Komputermu juga tetap milikmu.** Kalau setup Kamal lain sudah menjalankan
+  registry lokal, Hantra memakainya apa adanya, tidak menggantinya.
 - **Tanpa telemetri.** Hantra hanya berkomunikasi dengan Docker, server kamu,
   git host kamu, dan registry yang menyajikan image dengan versi yang dikunci.
   Selain itu tidak ada.
@@ -359,6 +363,11 @@ cd frontend && npm run dev:portal
 go test ./internal/...
 go vet ./...
 cd frontend && npm run check && npm run check:i18n && npm test
+
+# end to end: Kamal sungguhan ke server sementara di Docker
+# (HANTRA_E2E_HOST adalah alamat komputer ini yang juga bisa dijangkau Docker)
+docker build -t hantra-e2e-vps:1 internal/e2e/vps
+HANTRA_E2E_HOST=192.168.1.10 go test -tags e2e -v -timeout 60m ./internal/e2e
 
 # release build for this machine
 wails3 build

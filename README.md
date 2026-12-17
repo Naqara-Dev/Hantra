@@ -270,8 +270,12 @@ Nothing of Hantra runs on the server. It is Docker, kamal-proxy and your apps.
 - **Your server stays yours.** Before the first deploy Hantra checks that no
   other app on the server uses the same name and that nothing else holds ports
   80 and 443. It adds and removes only its own SSH key line and never leaves
-  `authorized_keys` half written. It doesn't touch your web server config or
-  other apps.
+  `authorized_keys` half written. Removing an app removes that app only;
+  kamal-proxy and your other apps keep running. If the same name is already
+  taken, Hantra asks before replacing it. It doesn't touch your web server
+  config or other apps.
+- **Your computer stays yours too.** If another Kamal setup already runs a
+  local registry, Hantra uses it as is instead of replacing it.
 - **No telemetry.** Hantra talks to Docker, your servers, your git host and the
   registries that serve its pinned images. Nothing else.
 
@@ -354,6 +358,11 @@ cd frontend && npm run dev:portal
 go test ./internal/...
 go vet ./...
 cd frontend && npm run check && npm run check:i18n && npm test
+
+# end to end: real Kamal against throwaway servers in Docker
+# (HANTRA_E2E_HOST is an address of this machine that Docker can reach too)
+docker build -t hantra-e2e-vps:1 internal/e2e/vps
+HANTRA_E2E_HOST=192.168.1.10 go test -tags e2e -v -timeout 60m ./internal/e2e
 
 # release build for this machine
 wails3 build
