@@ -1,0 +1,10 @@
+# LF everywhere, so templates embedded in the Windows build stay LF.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.woff2 binary
+*.syso binary
+*.exe binary

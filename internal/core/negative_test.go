@@ -157,7 +157,7 @@ func TestProjectInputNegative(t *testing.T) {
 		{func(p *ProjectInput) { p.LocalPath = "relative" }, "localPath", "format"},
 		{func(p *ProjectInput) { p.LocalPath = filepath.Join(dir, "missing") }, "localPath", "notFound"},
 		{func(p *ProjectInput) { p.LocalPath = file }, "localPath", "notDir"},
-		{func(p *ProjectInput) { p.LocalPath = "/" }, "localPath", "tooBroad"},
+		{func(p *ProjectInput) { p.LocalPath = filepath.VolumeName(os.TempDir()) + string(filepath.Separator) }, "localPath", "tooBroad"},
 		{func(p *ProjectInput) { p.LocalPath = home }, "localPath", "tooBroad"},
 		{func(p *ProjectInput) { p.SourceType = "git"; p.GitURL = "file:///etc" }, "gitUrl", "scheme"},
 		{func(p *ProjectInput) { p.SourceType = "git"; p.GitURL = "ext::sh" }, "gitUrl", "scheme"},
@@ -206,7 +206,7 @@ func TestProjectInputNegative(t *testing.T) {
 	up.ServiceName = "kamal-proxy"
 	_, err = c.UpdateProject(pv.ID, up)
 	wantInvalid(t, err, "serviceName", "reserved")
-	up.ServiceName, up.LocalPath = "", "/"
+	up.ServiceName, up.LocalPath = "", filepath.VolumeName(os.TempDir())+string(filepath.Separator)
 	_, err = c.UpdateProject(pv.ID, up)
 	wantInvalid(t, err, "localPath", "tooBroad")
 	if _, err := c.UpdateProject("missing", up); !apperr.Is(err, apperr.NotFound) {

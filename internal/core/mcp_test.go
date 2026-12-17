@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -127,7 +128,7 @@ func TestMCPApproval(t *testing.T) {
 
 func TestMCPSettings(t *testing.T) {
 	c := newCore(t)
-	dir, err := os.MkdirTemp("/tmp", "hcore") // short path for the socket
+	dir, err := os.MkdirTemp(shortTempRoot(), "hcore") // short path for the socket
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,4 +164,12 @@ func TestMCPSettings(t *testing.T) {
 	if _, err := os.Stat(sock); !os.IsNotExist(err) {
 		t.Fatal("socket must be removed when turned off")
 	}
+}
+
+// shortTempRoot keeps unix socket paths short; Windows has no /tmp.
+func shortTempRoot() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return "/tmp"
 }

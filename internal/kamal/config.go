@@ -244,7 +244,7 @@ func Write(dir string, files []File, managed map[string]string) (map[string]stri
 // somewhere else on the machine.
 func safePath(dir, rel string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(rel))
-	if rel == "" || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	if rel == "" || filepath.IsAbs(clean) || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) || filepath.VolumeName(clean) != "" || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return "", apperr.New(apperr.ConfigLink, "path", rel)
 	}
 	cur := dir

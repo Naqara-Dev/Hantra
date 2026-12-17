@@ -3,6 +3,7 @@ package validate
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -373,10 +374,9 @@ func TestProjectDir(t *testing.T) {
 		{"relative/path", Format},
 		{filepath.Join(dir, "missing"), NotFound},
 		{file, NotDir},
-		{"/", TooBroad},
+		{rootDir(), TooBroad},
 		{home, TooBroad},
-		{"/etc", TooBroad},
-		{"/tmp", TooBroad},
+		{systemDir(), TooBroad},
 		{dir + "\n", ""},
 		{"/a\x00b", Control},
 	} {
@@ -413,4 +413,20 @@ func TestOneOfAndID(t *testing.T) {
 	if ID("f", "0123abcd0123abcd") != nil || reason(ID("f", "")) != Format || reason(ID("f", "../x")) != Format || reason(ID("f", "ABC")) != Format {
 		t.Error("ID")
 	}
+}
+
+// rootDir and systemDir are a filesystem root and a system folder that
+// exist on the platform running the test.
+func rootDir() string {
+	if runtime.GOOS == "windows" {
+		return os.Getenv("SystemDrive") + `\`
+	}
+	return "/"
+}
+
+func systemDir() string {
+	if runtime.GOOS == "windows" {
+		return os.Getenv("SystemRoot")
+	}
+	return "/etc"
 }

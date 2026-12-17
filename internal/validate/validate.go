@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -531,7 +532,29 @@ func tooBroad(p string) bool {
 			return true
 		}
 	}
+	if runtime.GOOS == "windows" {
+		for _, d := range windowsSystemDirs() {
+			if strings.EqualFold(p, d) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// windowsSystemDirs are folders that hold Windows or every user's files.
+func windowsSystemDirs() []string {
+	drive := os.Getenv("SystemDrive")
+	if drive == "" {
+		drive = "C:"
+	}
+	out := []string{drive + `\Users`, drive + `\Windows`, drive + `\Program Files`, drive + `\Program Files (x86)`, drive + `\ProgramData`}
+	for _, k := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA", "PUBLIC"} {
+		if v := os.Getenv(k); v != "" {
+			out = append(out, filepath.Clean(v))
+		}
+	}
+	return out
 }
 
 // File checks a file chosen in a dialog: exists, is a regular file, and is

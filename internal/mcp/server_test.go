@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -214,7 +215,7 @@ func TestBridgeWithoutApp(t *testing.T) {
 }
 
 func TestSocketRoundTrip(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "hmcp") // unix socket paths must be short
+	dir, err := os.MkdirTemp(shortTempRoot(), "hmcp") // unix socket paths must be short
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,4 +248,12 @@ func TestSocketRoundTrip(t *testing.T) {
 	if !strings.Contains(out.String(), `"id":7`) || !strings.Contains(out.String(), "Toko") {
 		t.Fatalf("round trip: %q", out.String())
 	}
+}
+
+// shortTempRoot keeps unix socket paths short; Windows has no /tmp.
+func shortTempRoot() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return "/tmp"
 }
