@@ -268,9 +268,9 @@ func (s *Session) call(ctx context.Context, name string, raw json.RawMessage) ma
 	level := s.api.Level()
 	switch {
 	case level == LevelOff:
-		return textError("Hantra's assistant access is turned off. The user can turn it on in Hantra under Settings.")
+		return textError("Hantra's assistant access is turned off. The user can turn it on in Hantra under Settings, AI assistant access.")
 	case t.write && level != LevelDeploy:
-		return textError("Hantra only allows read access. The user can allow deploys in Hantra under Settings.")
+		return textError("Hantra only allows read access. The user can allow deploys in Hantra under Settings, AI assistant access.")
 	}
 	args := map[string]any{}
 	if len(raw) > 0 && string(raw) != "null" {

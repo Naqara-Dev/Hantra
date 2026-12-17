@@ -73,7 +73,7 @@ func Bridge(dataDir string, stdin io.Reader, stdout io.Writer, launch func() err
 	return <-done
 }
 
-const notRunning = "Hantra is not running or assistant access is turned off. Open Hantra and turn it on under Settings, Assistant access."
+const notRunning = "Hantra is not running or assistant access is turned off. Open Hantra and turn it on in Settings, AI assistant access."
 
 func refuse(stdin io.Reader, stdout io.Writer) error {
 	sc := bufio.NewScanner(stdin)
