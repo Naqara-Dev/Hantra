@@ -28,8 +28,9 @@ import (
 
 type ProjectInput struct {
 	Name            string `json:"name"`
-	SourceType      string `json:"sourceType"` // local | git
+	SourceType      string `json:"sourceType"` // local | git | image
 	LocalPath       string `json:"localPath"`
+	Image           string `json:"image"`
 	PendingID       string `json:"pendingId"` // from InspectGit
 	GitURL          string `json:"gitUrl"`
 	GitBranch       string `json:"gitBranch"`
@@ -63,7 +64,7 @@ type ProjectView struct {
 }
 
 func (c *Core) projectDir(p *store.Project) string {
-	if p.SourceType == "git" {
+	if p.SourceType == "git" || p.SourceType == "image" {
 		return c.workspace(p.ID)
 	}
 	return p.LocalPath
@@ -87,7 +88,7 @@ func siteURL(t *store.Target, s *store.Server) string {
 
 func (c *Core) view(p *store.Project) ProjectView {
 	v := ProjectView{Project: p, Dir: c.projectDir(p)}
-	v.FolderOK = dirExists(v.Dir)
+	v.FolderOK = p.SourceType == "image" || dirExists(v.Dir)
 	ts, _ := c.DB.TargetsForProject(p.ID)
 	if len(ts) > 0 {
 		v.Target = ts[0]
@@ -231,7 +232,7 @@ func (c *Core) InspectGit(ctx context.Context, url, branch, credID string) (*Ins
 }
 
 func (c *Core) CreateProject(ctx context.Context, in ProjectInput) (*ProjectView, error) {
-	if err := c.checkProject(&in.Name, &in.Framework, &in.PackageManager, in.AppPort, &in.HealthcheckPath, &in.DockerfileMode); err != nil {
+	if err := c.checkProject(in.SourceType, &in.Name, &in.Framework, &in.PackageManager, in.AppPort, &in.HealthcheckPath, &in.DockerfileMode); err != nil {
 		return nil, err
 	}
 	domain, err := validate.Domain("domain", in.Domain)
@@ -258,6 +259,12 @@ func (c *Core) CreateProject(ctx context.Context, in ProjectInput) (*ProjectView
 		p.DockerfileMode = "generated"
 	}
 	switch in.SourceType {
+	case "image":
+		ref, err := validate.ImageRef("image", in.Image)
+		if err != nil {
+			return nil, err
+		}
+		p.Image = ref
 	case "local":
 		dir, err := validate.ProjectDir("localPath", in.LocalPath)
 		if err != nil {
@@ -304,7 +311,7 @@ func (c *Core) CreateProject(ctx context.Context, in ProjectInput) (*ProjectView
 
 // checkProject validates and normalises the fields shared by create and
 // update.
-func (c *Core) checkProject(name, framework, pm *string, appPort int, health, mode *string) error {
+func (c *Core) checkProject(sourceType string, name, framework, pm *string, appPort int, health, mode *string) error {
 	var err error
 	if *name, err = validate.Text("name", *name, 64); err != nil {
 		return err
@@ -314,6 +321,10 @@ func (c *Core) checkProject(name, framework, pm *string, appPort int, health, mo
 	}
 	if *health, err = validate.HealthPath("healthcheckPath", *health); err != nil {
 		return err
+	}
+	if sourceType == "image" {
+		*framework, *pm, *mode = detect.Image, "", "generated"
+		return nil
 	}
 	if *mode == "" {
 		*mode = "generated"
@@ -325,10 +336,10 @@ func (c *Core) checkProject(name, framework, pm *string, appPort int, health, mo
 		*framework = detect.Dockerfile
 		return nil
 	}
-	if err := validate.OneOf("framework", *framework, detect.NextJS, detect.Vite, detect.Node, detect.Static); err != nil {
+	if err := validate.OneOf("framework", *framework, detect.Keys()...); err != nil {
 		return err
 	}
-	if *framework == detect.Static {
+	if st, _ := detect.Lookup(*framework); !st.UsesPM {
 		*pm = ""
 		return nil
 	}
@@ -391,6 +402,7 @@ type ProjectUpdate struct {
 	GitBranch       string `json:"gitBranch"`
 	GitCredRef      string `json:"gitCredRef"`
 	LocalPath       string `json:"localPath"`
+	Image           string `json:"image"`
 	// Target
 	ServerID    string `json:"serverId"`
 	ServiceName string `json:"serviceName"`
@@ -404,7 +416,7 @@ func (c *Core) UpdateProject(id string, up ProjectUpdate) (*ProjectView, error) 
 		return nil, err
 	}
 	p := v.Project
-	if err := c.checkProject(&up.Name, &up.Framework, &up.PackageManager, up.AppPort, &up.HealthcheckPath, &up.DockerfileMode); err != nil {
+	if err := c.checkProject(p.SourceType, &up.Name, &up.Framework, &up.PackageManager, up.AppPort, &up.HealthcheckPath, &up.DockerfileMode); err != nil {
 		return nil, err
 	}
 	if err := c.projectNameFree(id, up.Name); err != nil {
@@ -437,7 +449,13 @@ func (c *Core) UpdateProject(id string, up ProjectUpdate) (*ProjectView, error) 
 			return nil, err
 		}
 	}
-	if p.SourceType == "git" {
+	if p.SourceType == "image" {
+		ref, err := validate.ImageRef("image", up.Image)
+		if err != nil {
+			return nil, err
+		}
+		p.Image = ref
+	} else if p.SourceType == "git" {
 		branch, err := validate.Branch("gitBranch", up.GitBranch)
 		if err != nil {
 			return nil, err
@@ -492,7 +510,7 @@ func (c *Core) DeleteProject(id string) error {
 		}
 		_ = c.Vault.DeleteScope("target:" + v.Target.ID)
 	}
-	if v.SourceType == "git" {
+	if v.SourceType == "git" || v.SourceType == "image" {
 		_ = os.RemoveAll(c.workspace(id))
 	}
 	return c.DB.DeleteProject(id)
@@ -686,6 +704,17 @@ func (c *Core) ParseDotenvFile(path string) ([]DotenvEntry, error) {
 	return ParseDotenv(strings.TrimPrefix(string(b), "\ufeff")), nil
 }
 
+// ParseDotenvText parses .env text that a browser read from a file.
+func (c *Core) ParseDotenvText(text string) ([]DotenvEntry, error) {
+	if len(text) > 1<<20 {
+		return nil, validate.Fail("file", validate.TooLong, "max", "1048576")
+	}
+	if !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
+		return nil, validate.Fail("file", validate.Format)
+	}
+	return ParseDotenv(strings.TrimPrefix(text, "\ufeff")), nil
+}
+
 var secretHints = []string{"SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE", "API_KEY", "APIKEY", "_KEY", "DATABASE_URL", "DSN", "CREDENTIAL", "AUTH"}
 
 func LooksSecret(key string) bool {
@@ -842,6 +871,7 @@ type GitKeyInput struct {
 	Provider      string `json:"provider"`
 	Host          string `json:"host"`
 	KeyPath       string `json:"keyPath"` // empty: generate a new deploy key
+	KeyData       string `json:"keyData"` // key file contents, from a browser upload
 	KeyPassphrase string `json:"keyPassphrase"`
 }
 
@@ -874,19 +904,15 @@ func (c *Core) CreateGitKey(in GitKeyInput) (*store.GitCredential, error) {
 	}
 	comment := "hantra-deploy@" + sysx.Hostname()
 	var kp *sshx.KeyPair
-	if strings.TrimSpace(in.KeyPath) == "" {
+	if strings.TrimSpace(in.KeyPath) == "" && in.KeyData == "" {
 		kp, err = newDeployKey(comment)
 	} else {
-		path, verr := validate.File("keyPath", in.KeyPath, 64*1024)
-		if verr != nil {
-			return nil, verr
+		data, rerr := readKey(in.KeyPath, in.KeyData)
+		if rerr != nil {
+			return nil, rerr
 		}
 		if len(in.KeyPassphrase) > 1024 {
 			return nil, validate.Fail("keyPassphrase", validate.TooLong, "max", "1024")
-		}
-		data, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return nil, apperr.Wrap(apperr.KeyInvalid, rerr)
 		}
 		kp, err = sshx.ImportKey(data, in.KeyPassphrase, comment)
 	}

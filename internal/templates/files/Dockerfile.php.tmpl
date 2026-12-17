@@ -1,0 +1,31 @@
+{{template "header" .}}
+{{- if .Assets}}
+{{template "deps" .}}
+{{template "build" .}}
+{{- end}}
+FROM {{img "frankenphp"}} AS runtime
+RUN install-php-extensions pdo_mysql pdo_pgsql intl zip bcmath opcache pcntl \
+ && useradd --create-home --uid 10001 app \
+ && mkdir -p /config/caddy /data/caddy \
+ && chown -R app:app /config/caddy /data/caddy
+{{- if eq .BuildTool "composer"}}
+COPY --from={{img "composer"}} /usr/bin/composer /usr/bin/composer
+{{- end}}
+ENV SERVER_NAME=:{{.Port}} \
+    SERVER_ROOT=/app/{{.DocRoot}} \
+    PORT={{.Port}}
+WORKDIR /app
+COPY . .
+{{- if .Assets}}
+COPY --from=build /app/public/build ./public/build
+{{- end}}
+{{- if eq .BuildTool "composer"}}
+RUN rm -rf vendor \
+ && composer install --no-dev --optimize-autoloader --prefer-dist --no-interaction --no-progress
+{{- end}}
+{{- if eq .Stack "laravel"}}
+RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+ && chown -R app:app storage bootstrap/cache
+{{- end}}
+USER app
+EXPOSE {{.Port}}

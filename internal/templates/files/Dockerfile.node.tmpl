@@ -4,8 +4,9 @@
 FROM {{.NodeImage}} AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
-    PORT={{.Port}}
+    PORT={{.Port}} \
+    HOST=0.0.0.0
 COPY --from=build --chown=node:node /app ./
 USER node
 EXPOSE {{.Port}}
-CMD ["npm", "run", "start"]
+CMD {{if .StartCmd}}{{exec .StartCmd}}{{else}}["npm", "run", "start"]{{end}}

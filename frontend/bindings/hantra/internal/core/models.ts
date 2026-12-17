@@ -85,6 +85,11 @@ export interface GitKeyInput {
      * empty: generate a new deploy key
      */
     "keyPath": string;
+
+    /**
+     * key file contents, from a browser upload
+     */
+    "keyData": string;
     "keyPassphrase": string;
 }
 
@@ -145,10 +150,11 @@ export interface ProjectInput {
     "name": string;
 
     /**
-     * local | git
+     * local | git | image
      */
     "sourceType": string;
     "localPath": string;
+    "image": string;
 
     /**
      * from InspectGit
@@ -176,6 +182,7 @@ export interface ProjectUpdate {
     "gitBranch": string;
     "gitCredRef": string;
     "localPath": string;
+    "image": string;
 
     /**
      * Target
@@ -194,6 +201,11 @@ export interface ProjectView {
     "gitUrl": string;
     "gitBranch": string;
     "gitCredRef": string;
+
+    /**
+     * prebuilt image (source_type image)
+     */
+    "image": string;
     "framework": string;
     "packageManager": string;
     "appPort": number;
@@ -264,6 +276,11 @@ export interface ServerInput {
      */
     "authMethod": string;
     "keyPath": string;
+
+    /**
+     * key file contents, from a browser upload
+     */
+    "keyData": string;
     "keyPassphrase": string;
 
     /**

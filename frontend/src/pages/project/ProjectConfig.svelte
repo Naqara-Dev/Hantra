@@ -10,6 +10,8 @@
   import ConfirmDialog from '../../lib/components/ConfirmDialog.svelte'
   import { fieldError, issueMsg, onField } from '../../lib/forms'
   import * as v from '../../lib/validate'
+  import { stacks, stackGroups, usesPM } from '../../lib/stacks'
+  import { isPortal } from '../../lib/portal.svelte'
 
   let { project, onsaved, onoperate, ondeleted }: {
     project: ProjectView
@@ -23,7 +25,7 @@
   let form = $state({
     name: p0.name, framework: p0.framework, packageManager: p0.packageManager || 'npm', appPort: p0.appPort,
     healthcheckPath: p0.healthcheckPath, dockerfileMode: p0.dockerfileMode, gitBranch: p0.gitBranch, gitCredRef: p0.gitCredRef,
-    localPath: p0.localPath, serverId: p0.target?.serverId ?? '', serviceName: p0.target?.serviceName ?? '',
+    localPath: p0.localPath, image: p0.image ?? '', serverId: p0.target?.serverId ?? '', serviceName: p0.target?.serviceName ?? '',
     domain: p0.target?.domain ?? '', ssl: p0.target?.ssl ?? true,
   })
   const initial = JSON.stringify(form)
@@ -75,13 +77,19 @@
     healthcheckPath: v.healthPath(form.healthcheckPath),
     serviceName: v.serviceName(form.serviceName),
     gitBranch: project.sourceType === 'git' ? v.branch(form.gitBranch) : null,
+    image: project.sourceType === 'image' ? v.image(form.image) : null,
   })
   const valid = $derived(Object.values(issues).every((i) => !i) && (form.dockerfileMode === 'existing' || !!form.framework))
   // A field shows its problem only once it differs from what was loaded, or after a failed save.
   const initialForm = JSON.parse(initial) as Record<string, unknown>
   const msg = (f: keyof typeof issues) =>
     (form[f] !== initialForm[f] ? issueMsg(f, issues[f]) : '') || fieldError(err, f)
-  const cardErr = $derived(err && !onField(err, 'name', 'appPort', 'domain', 'healthcheckPath', 'serviceName', 'gitBranch', 'gitCredRef', 'serverId', 'localPath') ? err : null)
+  const cardErr = $derived(err && !onField(err, 'name', 'appPort', 'domain', 'healthcheckPath', 'serviceName', 'gitBranch', 'gitCredRef', 'serverId', 'localPath', 'image', 'framework', 'packageManager') ? err : null)
+  const isImage = p0.sourceType === 'image'
+
+  // Over the portal a project can't move to another server once it has one
+  // or holds secrets: the new server would receive them.
+  const serverLocked = $derived(isPortal && !!(project.target?.serverId || project.target?.secretKeys?.length))
 
   async function changeFolder() {
     const path = await System.PickFolder(t('addProject.pickFolder'))
@@ -103,8 +111,8 @@
   <div class="section-head"><h2>{t('config.basics')}</h2></div>
   <div class="grid-2">
     <Field label={t('project.name')} id="c-name" error={msg('name')}><input id="c-name" class="input" bind:value={form.name} maxlength="64" aria-invalid={!!msg('name')} /></Field>
-    <Field label={t('project.server')} id="c-srv" error={fieldError(err, 'serverId')}>
-      <select id="c-srv" class="select" bind:value={form.serverId} aria-invalid={onField(err, 'serverId')}>
+    <Field label={t('project.server')} hint={serverLocked ? t('portal.changeOnHost') : ''} id="c-srv" error={fieldError(err, 'serverId')}>
+      <select id="c-srv" class="select" bind:value={form.serverId} disabled={serverLocked} aria-invalid={onField(err, 'serverId')}>
         <option value="">{t('projects.noServer')}</option>
         {#each servers as s (s.id)}<option value={s.id}>{s.name} ({s.host})</option>{/each}
       </select>
@@ -120,9 +128,13 @@
     <label class="check"><input type="checkbox" bind:checked={form.ssl} />{t('project.ssl')}</label>
   {/if}
 
-  {#if project.sourceType === 'local'}
-    <Field label={t('project.folder')} id="c-folder" error={fieldError(err, 'localPath')}>
-      <div class="row"><code class="path selectable">{form.localPath}</code><button class="btn sm" onclick={changeFolder}>{t('common.change')}</button></div>
+  {#if isImage}
+    <Field label={t('project.image')} hint={isPortal ? t('portal.changeOnHost') : t('addProject.imageHint')} id="c-image" error={msg('image')}>
+      <input id="c-image" class="input mono" bind:value={form.image} readonly={isPortal} spellcheck="false" autocomplete="off" aria-invalid={!!msg('image')} />
+    </Field>
+  {:else if project.sourceType === 'local'}
+    <Field label={t('project.folder')} hint={isPortal ? t('portal.changeOnHost') : ''} id="c-folder" error={fieldError(err, 'localPath')}>
+      <div class="row"><code class="path selectable">{form.localPath}</code>{#if !isPortal}<button class="btn sm" onclick={changeFolder}>{t('common.change')}</button>{/if}</div>
     </Field>
   {:else}
     <div class="grid-2">
@@ -142,19 +154,27 @@
       <Field label={t('project.healthPath')} hint={t('project.healthPathHint')} id="c-hp" error={msg('healthcheckPath')}><input id="c-hp" class="input mono" bind:value={form.healthcheckPath} spellcheck="false" aria-invalid={!!msg('healthcheckPath')} /></Field>
       <Field label={t('project.serviceName')} hint={setup ? t('project.serviceNameWarn') : t('project.serviceNameHint')} id="c-svc" error={msg('serviceName')}><input id="c-svc" class="input mono" bind:value={form.serviceName} spellcheck="false" maxlength="63" aria-invalid={!!msg('serviceName')} /></Field>
     </div>
-    <Field label={t('project.build')} id="c-df">
-      <Segmented label={t('project.build')} bind:value={form.dockerfileMode} options={[{ id: 'generated', label: t('project.useHantraDockerfile') }, { id: 'existing', label: t('project.useOwnDockerfile') }]} />
-    </Field>
-    {#if form.dockerfileMode === 'generated'}
+    {#if !isImage}
+      <Field label={t('project.build')} id="c-df">
+        <Segmented label={t('project.build')} bind:value={form.dockerfileMode} options={[{ id: 'generated', label: t('project.useHantraDockerfile') }, { id: 'existing', label: t('project.useOwnDockerfile') }]} />
+      </Field>
+    {/if}
+    {#if form.dockerfileMode === 'generated' && !isImage}
       <div class="grid-2">
-        <Field label={t('project.framework')} id="c-fw">
+        <Field label={t('project.framework')} id="c-fw" error={fieldError(err, 'framework')}>
           <select id="c-fw" class="select" bind:value={form.framework}>
-            {#each ['nextjs', 'vite', 'node', 'static'] as f (f)}<option value={f}>{tk('framework.' + f)}</option>{/each}
+            {#each stackGroups as g (g)}
+              <optgroup label={tk('frameworkGroup.' + g)}>
+                {#each stacks.filter((x) => x.group === g) as f (f.key)}<option value={f.key}>{tk('framework.' + f.key)}</option>{/each}
+              </optgroup>
+            {/each}
           </select>
         </Field>
-        <Field label={t('project.packageManager')} id="c-pm">
-          <select id="c-pm" class="select" bind:value={form.packageManager}>{#each ['npm', 'pnpm', 'yarn', 'bun'] as m (m)}<option value={m}>{m}</option>{/each}</select>
-        </Field>
+        {#if usesPM(form.framework)}
+          <Field label={t('project.packageManager')} id="c-pm" error={fieldError(err, 'packageManager')}>
+            <select id="c-pm" class="select" bind:value={form.packageManager}>{#each ['npm', 'pnpm', 'yarn', 'bun'] as m (m)}<option value={m}>{m}</option>{/each}</select>
+          </Field>
+        {/if}
       </div>
     {/if}
     {#if fileNames.length}

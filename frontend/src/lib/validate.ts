@@ -113,3 +113,35 @@ export function branch(s: string): Issue {
   ) return fail('format')
   return null
 }
+
+const IMG_DOMAIN_PART = '[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?'
+const IMG_DOMAIN = `(?:${IMG_DOMAIN_PART}(?:\\.${IMG_DOMAIN_PART})*|\\[[0-9a-fA-F:]+\\])(?::[0-9]{1,5})?`
+const IMG_PATH = '[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*'
+const IMAGE = new RegExp(
+  `^(?:(${IMG_DOMAIN})/)?(${IMG_PATH}(?:/${IMG_PATH})*)(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?(?:@(sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128}))?$`,
+)
+const IMG_PATH_ONLY = new RegExp(`^${IMG_PATH}$`)
+
+/** A prebuilt image such as ghcr.io/org/app:1.2.3 (mirrors validate.ImageRef). */
+export function image(raw: string): Issue {
+  const s = raw.trim()
+  if (!s) return fail('required')
+  if (CONTROL.test(s)) return fail('controlChars')
+  if (/[ \t]/.test(s)) return fail('whitespace')
+  if (s.includes('://')) return fail('format', { hint: 'imageScheme' })
+  if (s.length > 512) return fail('tooLong', { max: '512' })
+  const at = s.indexOf('@')
+  if (at >= 0 && !/^sha(256|512):/.test(s.slice(at + 1))) return fail('format', { hint: 'imageCredentials' })
+  const m = s.match(IMAGE)
+  if (!m) return fail('format', { hint: 'image' })
+  const domain = m[1] ?? ''
+  const path = m[2]
+  if (domain && !/[.:[]/.test(domain) && domain !== 'localhost' && !IMG_PATH_ONLY.test(domain)) return fail('format', { hint: 'image' })
+  const colon = domain.lastIndexOf(':')
+  if (colon > 0 && !domain.endsWith(']')) {
+    const n = Number(domain.slice(colon + 1))
+    if (!Number.isInteger(n) || n < 1 || n > 65535) return fail('format', { hint: 'image' })
+  }
+  if (domain.length + 1 + path.length > 255) return fail('tooLong', { max: '255' })
+  return null
+}

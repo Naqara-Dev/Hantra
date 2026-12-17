@@ -1,0 +1,67 @@
+{{template "header" .}}
+FROM {{img "python"}} AS build
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential libpq-dev \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m venv /opt/venv \
+ && python -m venv /opt/tools
+WORKDIR /app
+{{- if eq .BuildTool "uv"}}
+RUN /opt/tools/bin/pip install {{pytool "uv"}}
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+COPY pyproject.toml uv.lock ./
+RUN /opt/tools/bin/uv sync --locked --no-dev --no-install-project
+{{- else if eq .BuildTool "poetry"}}
+RUN /opt/tools/bin/pip install {{pytool "poetry"}}
+ENV POETRY_VIRTUALENVS_CREATE=false POETRY_NO_INTERACTION=1
+COPY pyproject.toml poetry.lock ./
+RUN /opt/tools/bin/poetry install --only main --no-root
+{{- else if eq .BuildTool "pipenv"}}
+RUN /opt/tools/bin/pip install {{pytool "pipenv"}}
+COPY Pipfile Pipfile.lock ./
+RUN /opt/tools/bin/pipenv requirements > /tmp/requirements.txt \
+ && pip install -r /tmp/requirements.txt
+{{- else if eq .BuildTool "pip"}}
+COPY requirements.txt ./
+RUN pip install -r requirements.txt
+{{- else if eq .BuildTool "pyproject"}}
+RUN /opt/tools/bin/pip install {{pytool "uv"}}
+COPY pyproject.toml ./
+RUN /opt/tools/bin/uv pip install --python /opt/venv/bin/python -r pyproject.toml
+{{- end}}
+COPY . .
+{{- range .BuildArgs}}
+ARG {{.}}
+ENV {{.}}=${{"{"}}{{.}}{{"}"}}
+{{- end}}
+{{- if eq .BuildTool "uv"}}
+RUN /opt/tools/bin/uv sync --locked --no-dev
+{{- end}}
+{{- if .AddPkgs}}
+RUN {{if eq .BuildTool "uv"}}/opt/tools/bin/uv pip install --python /opt/venv/bin/python{{else}}pip install{{end}} {{.AddPkgs}}
+{{- end}}
+{{- if eq .Stack "django"}}
+RUN python manage.py collectstatic --noinput || echo "hantra: collectstatic skipped, set STATIC_ROOT to serve static files"
+{{- end}}
+
+FROM {{img "python"}} AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libpq5 \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 app
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    PORT={{.Port}}
+WORKDIR /app
+COPY --from=build /opt/venv /opt/venv
+COPY --from=build --chown=app:app /app /app
+USER app
+EXPOSE {{.Port}}
+CMD {{template "start" .}}

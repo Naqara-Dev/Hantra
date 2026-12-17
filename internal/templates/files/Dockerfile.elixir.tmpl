@@ -1,0 +1,34 @@
+{{template "header" .}}
+FROM {{img "elixir"}} AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential git \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV MIX_ENV=prod
+RUN mix local.hex --force && mix local.rebar --force
+COPY . .
+{{- range .BuildArgs}}
+ARG {{.}}
+ENV {{.}}=${{"{"}}{{.}}{{"}"}}
+{{- end}}
+RUN mix deps.get --only prod && mix deps.compile
+{{- if .Assets}}
+RUN mix assets.deploy
+{{- end}}
+RUN mix compile && mix release --overwrite \
+ && cp -r _build/prod/rel/{{.Entry}} /tmp/release
+
+FROM {{img "debian"}} AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 app
+WORKDIR /app
+COPY --from=build --chown=app:app /tmp/release ./
+USER app
+ENV LANG=C.UTF-8 \
+    MIX_ENV=prod \
+    PHX_SERVER=true \
+    PORT={{.Port}}
+EXPOSE {{.Port}}
+CMD {{template "start" .}}

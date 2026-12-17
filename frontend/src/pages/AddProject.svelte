@@ -9,13 +9,19 @@
   import Segmented from '../lib/components/Segmented.svelte'
   import ErrorCard from '../lib/components/ErrorCard.svelte'
   import GitAccess from '../lib/components/GitAccess.svelte'
-  import { fieldError, onField } from '../lib/forms'
+  import { fieldError, issueMsg, onField } from '../lib/forms'
+  import { stacks, stackGroups, usesPM, isStack } from '../lib/stacks'
+  import { isPortal } from '../lib/portal.svelte'
+  import * as v from '../lib/validate'
 
   type Step = 'source' | 'review' | 'destination'
   let step = $state<Step>('source')
-  let kind = $state('local')
+  // The portal can't reach folders on the host, so it starts at git.
+  let kind = $state(isPortal ? 'git' : 'local')
   let folder = $state('')
   let gitUrl = $state('')
+  let image = $state('')
+  let imageTouched = $state(false)
   let gitCred = $state('')
   let branches = $state<string[]>([])
   let branch = $state('')
@@ -98,7 +104,6 @@
     }
   }
 
-  const frameworks = ['nextjs', 'vite', 'node', 'static']
   const pms = ['npm', 'pnpm', 'yarn', 'bun']
 
   onMount(async () => {
@@ -106,6 +111,28 @@
     servers = (await Servers.List()) ?? []
     serverId = servers.find((s) => s.keyInstalled)?.id ?? servers[0]?.id ?? ''
   })
+
+  const imageIssue = $derived(v.image(image))
+  // ghcr.io/team/shop-api:1.2 becomes "shop-api".
+  function imageName(ref: string) {
+    const path = ref.trim().split('@')[0]
+    const last = path.slice(path.lastIndexOf('/') + 1)
+    return last.split(':')[0] || 'app'
+  }
+
+  function useImage() {
+    imageTouched = true
+    if (imageIssue) return
+    err = null
+    ins = null
+    name = imageName(image)
+    framework = 'image'
+    pm = ''
+    port = 80
+    health = '/'
+    dockerfileMode = 'generated'
+    step = 'review'
+  }
 
   async function pick() {
     const p = await System.PickFolder(t('addProject.pickFolder'))
@@ -131,9 +158,10 @@
       ins = kind === 'local' ? await Projects.InspectFolder(folder) : await Projects.InspectGit(gitUrl, branch, gitCred)
       const d = ins!.detect!
       name = d.name
-      framework = d.framework === 'dockerfile' || d.framework === 'unknown' ? (d.framework === 'unknown' ? '' : 'nextjs') : d.framework
+      framework = isStack(d.stack) ? d.stack : ''
       pm = d.packageManager || 'npm'
       port = d.appPort
+      health = d.healthPath || '/'
       dockerfileMode = d.hasDockerfile ? 'existing' : 'generated'
       if (ins!.existing) {
         if (ins!.existing.appPort) port = ins!.existing.appPort
@@ -149,7 +177,7 @@
     busy = true
     try {
       const p = await Projects.Create({
-        name, sourceType: kind, localPath: folder, pendingId: ins?.pendingId ?? '', gitUrl, gitBranch: branch, gitCredRef: gitCred,
+        name, sourceType: kind, localPath: folder, pendingId: ins?.pendingId ?? '', gitUrl, gitBranch: branch, gitCredRef: gitCred, image: kind === 'image' ? image.trim() : '',
         framework: dockerfileMode === 'existing' ? 'dockerfile' : framework, packageManager: pm, appPort: Number(port),
         healthcheckPath: health, dockerfileMode, serverId, domain,
       })
@@ -158,7 +186,7 @@
     } catch (e) {
       err = toAppError(e)
       if (onField(err, 'name', 'appPort', 'healthcheckPath', 'framework', 'packageManager', 'dockerfileMode')) step = 'review'
-      else if (onField(err, 'localPath', 'gitUrl', 'gitBranch', 'gitCredRef')) step = 'source'
+      else if (onField(err, 'localPath', 'gitUrl', 'gitBranch', 'gitCredRef', 'image')) step = 'source'
     } finally {
       busy = false
     }
@@ -168,12 +196,17 @@
   const summary = $derived.by(() => {
     if (!detected) return ''
     const parts = [tk('framework.' + detected.framework, {}, detected.framework)]
-    if (detected.packageManager && detected.framework !== 'static') parts.push(detected.packageManager)
+    if (detected.packageManager && usesPM(detected.stack)) parts.push(detected.packageManager)
     parts.push(t('addProject.portN', { port: detected.appPort }))
     return parts.join(', ')
   })
   const portBad = $derived(!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)
   const canReview = $derived(name.trim() && !portBad && (dockerfileMode === 'existing' || framework))
+  const sourceOptions = [
+    ...(isPortal ? [] : [{ id: 'local', label: t('addProject.local') }]),
+    { id: 'git', label: t('addProject.git') },
+    { id: 'image', label: t('addProject.image') },
+  ]
 </script>
 
 <div class="page narrow">
@@ -193,7 +226,7 @@
 
   {#if step === 'source'}
     <div class="section">
-      <Segmented label={t('addProject.sourceLabel')} bind:value={kind} options={[{ id: 'local', label: t('addProject.local') }, { id: 'git', label: t('addProject.git') }]} />
+      <Segmented label={t('addProject.sourceLabel')} bind:value={kind} options={sourceOptions} />
       {#if kind === 'local'}
         <button class="drop" onclick={pick} disabled={busy}>
           <span class="tile">{#if busy}<span class="spin"></span>{:else}<Icon name="folder" size={20} />{/if}</span>
@@ -201,6 +234,17 @@
           <span class="muted small">{t('addProject.chooseFolderText')}</span>
         </button>
         {#if fieldError(err, 'localPath')}<p class="field-error"><Icon name="alert" size={14} />{fieldError(err, 'localPath')}</p>{/if}
+      {:else if kind === 'image'}
+        <Field label={t('addProject.imageRef')} hint={t('addProject.imageHint')} id="image"
+          error={(imageTouched && image ? issueMsg('image', imageIssue) : '') || fieldError(err, 'image')}>
+          <input id="image" class="input mono" bind:value={image} placeholder="ghcr.io/team/app:1.4.2" spellcheck="false" autocomplete="off"
+            onblur={() => (imageTouched = true)} onkeydown={(e) => e.key === 'Enter' && useImage()}
+            aria-invalid={(imageTouched && !!image && !!imageIssue) || onField(err, 'image')} />
+        </Field>
+        <div class="row">
+          <span class="spacer"></span>
+          <button class="btn primary" onclick={useImage} disabled={!image.trim()}>{t('common.continue')}</button>
+        </div>
       {:else}
         <Field label={t('addProject.gitUrl')} hint={t('addProject.gitUrlHint')} id="git-url"
           error={urlHasSecret ? t('invalid.credentialsInUrl', { field: t('field.gitUrl') }) : fieldError(err, 'gitUrl')}>
@@ -240,19 +284,29 @@
             <button class="btn primary" onclick={trustHost} disabled={trusting}>{#if trusting}<span class="spin"></span>{/if}{t('git.trustAction')}</button>
           </div>
         </div>
-      {:else if err && !onField(err, 'gitUrl', 'gitBranch', 'gitCredRef')}<ErrorCard error={err} />{/if}
+      {:else if err && !onField(err, 'gitUrl', 'gitBranch', 'gitCredRef', 'localPath', 'image')}<ErrorCard error={err} />{/if}
     </div>
 
   {:else if step === 'review'}
     <div class="section">
       {#if err && onField(err, 'framework', 'packageManager', 'dockerfileMode')}<ErrorCard error={err} compact />{/if}
-      {#if detected?.framework === 'unknown'}
+      {#if kind === 'image'}
+        <div class="detected">
+          <Icon name="box" size={18} />
+          <span class="mono">{image.trim()}</span>
+        </div>
+      {:else if detected?.framework === 'unknown'}
         <div class="note warn"><Icon name="alert" size={16} /><div><strong>{t('addProject.unknownTitle')}</strong><br />{t('addProject.unknownText')}</div></div>
       {:else}
         <div class="detected">
           <Icon name="check" size={18} stroke={2} />
           <span>{t('addProject.detected', { summary })}</span>
         </div>
+      {/if}
+      {#if dockerfileMode === 'generated' && kind !== 'image'}
+        {#each detected?.notes ?? [] as n (n)}
+          <div class="note"><Icon name="info" size={16} /><span>{tk('detectNote.' + n)}</span></div>
+        {/each}
       {/if}
       <Field label={t('project.name')} id="p-name" error={fieldError(err, 'name')}><input id="p-name" class="input" bind:value={name} maxlength="64" aria-invalid={onField(err, 'name')} /></Field>
 
@@ -261,15 +315,19 @@
           <Segmented label={t('project.build')} bind:value={dockerfileMode} options={[{ id: 'existing', label: t('project.useOwnDockerfile') }, { id: 'generated', label: t('project.useHantraDockerfile') }]} />
         </Field>
       {/if}
-      {#if dockerfileMode === 'generated'}
+      {#if dockerfileMode === 'generated' && kind !== 'image'}
         <div class="grid-2">
           <Field label={t('project.framework')} id="fw">
             <select id="fw" class="select" bind:value={framework}>
               <option value="" disabled>{t('addProject.chooseTemplate')}</option>
-              {#each frameworks as f (f)}<option value={f}>{tk('framework.' + f)}</option>{/each}
+              {#each stackGroups as g (g)}
+                <optgroup label={tk('frameworkGroup.' + g)}>
+                  {#each stacks.filter((x) => x.group === g) as f (f.key)}<option value={f.key}>{tk('framework.' + f.key)}</option>{/each}
+                </optgroup>
+              {/each}
             </select>
           </Field>
-          {#if framework !== 'static'}
+          {#if usesPM(framework)}
             <Field label={t('project.packageManager')} id="pm">
               <select id="pm" class="select" bind:value={pm}>{#each pms as m (m)}<option value={m}>{m}</option>{/each}</select>
             </Field>
@@ -280,7 +338,7 @@
         {/if}
       {/if}
       <div class="grid-2">
-        <Field label={t('project.appPort')} hint={t('project.appPortHint')} id="port" error={portBad ? t('invalid.range', { field: t('field.appPort'), min: 1, max: 65535 }) : fieldError(err, 'appPort')}><input id="port" class="input tnum" type="number" min="1" max="65535" step="1" bind:value={port} aria-invalid={portBad} /></Field>
+        <Field label={t('project.appPort')} hint={t(kind === 'image' ? 'addProject.imagePortHint' : 'project.appPortHint')} id="port" error={portBad ? t('invalid.range', { field: t('field.appPort'), min: 1, max: 65535 }) : fieldError(err, 'appPort')}><input id="port" class="input tnum" type="number" min="1" max="65535" step="1" bind:value={port} aria-invalid={portBad} /></Field>
       </div>
       <button class="disclose" onclick={() => (advanced = !advanced)} aria-expanded={advanced}><Icon name={advanced ? 'chevron-down' : 'chevron'} size={14} />{t('common.advanced')}</button>
       {#if advanced}

@@ -1,0 +1,29 @@
+{{template "header" .}}
+FROM {{img "rust"}} AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends pkg-config libssl-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+{{- if .Entry}}
+RUN cargo build --release{{if .Lock}} --locked{{end}} --bin {{.Entry}} \
+ && cp target/release/{{.Entry}} /tmp/hantra-app
+{{- else}}
+RUN cargo build --release{{if .Lock}} --locked{{end}} \
+ && set -- $(find target/release -maxdepth 1 -type f -perm -u+x) \
+ && if [ "$#" -ne 1 ]; then echo "hantra: found $# binaries, name one in Cargo.toml or add a Dockerfile" >&2; exit 1; fi \
+ && cp "$1" /tmp/hantra-app
+{{- end}}
+
+FROM {{img "debian"}} AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates libssl3t64 \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 app
+WORKDIR /app
+COPY --chown=app:app . .
+COPY --from=build /tmp/hantra-app /usr/local/bin/hantra-app
+USER app
+ENV PORT={{.Port}}
+EXPOSE {{.Port}}
+CMD ["/usr/local/bin/hantra-app"]

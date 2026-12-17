@@ -207,8 +207,8 @@
         <div class="meta">
           <span>{tk('framework.' + project.framework, {}, project.framework)}</span>
           <span class="route-mini">
-            <Icon name={project.sourceType === 'git' ? 'branch' : 'laptop'} size={14} />
-            <span class="mono">{project.sourceType === 'git' ? project.gitBranch || 'main' : project.localPath.split(/[\\/]/).pop()}</span>
+            <Icon name={project.sourceType === 'git' ? 'branch' : project.sourceType === 'image' ? 'box' : 'laptop'} size={14} />
+            <span class="mono">{project.sourceType === 'git' ? project.gitBranch || 'main' : project.sourceType === 'image' ? project.image.split('/').pop() : project.localPath.split(/[\\/]/).pop()}</span>
             <span class="dash" class:on={target?.setupDone}></span>
             <Icon name="server" size={14} />
             <span>{project.serverName || t('projects.noServer')}</span>
@@ -275,7 +275,7 @@
             <dt>{t('project.lastDeploy')}</dt>
             <dd>{project.lastRun ? fmtRelative(project.lastRun.startedAt) : t('common.none')}</dd>
             <dt>{t('project.source')}</dt>
-            <dd class="mono small selectable path">{project.sourceType === 'git' ? project.gitUrl : project.localPath}</dd>
+            <dd class="mono small selectable path">{project.sourceType === 'git' ? project.gitUrl : project.sourceType === 'image' ? project.image : project.localPath}</dd>
           </dl>
           {#if target?.serverId && !running}
             <div class="section">
@@ -369,6 +369,6 @@
   .facts { padding: 4px 0; }
   .path { word-break: break-all; }
   .link { border: 0; background: none; padding: 0; font: inherit; font-weight: 500; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
-  .first { padding: 24px; border: 1px dashed var(--line-strong); border-radius: var(--r-xl); display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
+  .first { padding: 20px 0 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
   .record { display: grid; grid-template-columns: max-content 1fr; gap: 10px 18px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); background: var(--sunken); border: 1px solid var(--line); }
 </style>

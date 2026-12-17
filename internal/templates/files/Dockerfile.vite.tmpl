@@ -8,9 +8,16 @@ server {
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
+{{- if .SPA}}
     location / {
         try_files $uri $uri/ /index.html;
     }
+{{- else}}
+    error_page 404 /404.html;
+    location / {
+        try_files $uri $uri/ $uri.html =404;
+    }
+{{- end}}
     location /assets/ {
         expires 30d;
         add_header Cache-Control "public, immutable";

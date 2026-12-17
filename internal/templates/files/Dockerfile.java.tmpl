@@ -1,0 +1,28 @@
+{{template "header" .}}
+{{- if .Wrapper}}
+FROM {{img "jdk"}} AS build
+{{- else if eq .BuildTool "maven"}}
+FROM {{img "maven"}} AS build
+{{- else}}
+FROM {{img "gradle"}} AS build
+{{- end}}
+WORKDIR /src
+COPY . .
+{{- if eq .BuildTool "maven"}}
+RUN {{if .Wrapper}}chmod +x mvnw && ./mvnw{{else}}mvn{{end}} -B -DskipTests package
+{{- else}}
+RUN {{if .Wrapper}}chmod +x gradlew && ./gradlew{{else}}gradle{{end}} --no-daemon assemble
+{{- end}}
+RUN jar=$(find target build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name 'original-*' 2>/dev/null | xargs -r ls -S | head -n 1) \
+ && if [ -z "$jar" ]; then echo "hantra: no runnable jar found, add a Dockerfile" >&2; exit 1; fi \
+ && cp "$jar" /tmp/app.jar
+
+FROM {{img "jre"}} AS runtime
+RUN useradd --create-home --uid 10001 app
+WORKDIR /app
+COPY --from=build /tmp/app.jar /app/app.jar
+USER app
+ENV PORT={{.Port}} \
+    SERVER_PORT={{.Port}}
+EXPOSE {{.Port}}
+CMD ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]

@@ -1,0 +1,50 @@
+{{template "header" .}}
+{{- if .Assets}}
+{{template "deps" .}}
+FROM deps AS assets
+WORKDIR /app
+COPY . .
+RUN {{.RunScript}} build \
+ && if grep -q '"build:css"' package.json; then {{.RunScript}} build:css; fi
+{{- end}}
+
+FROM {{img "ruby"}} AS base
+WORKDIR /app
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl libpq5 libmariadb3 libyaml-0-2 libjemalloc2 \
+ && rm -rf /var/lib/apt/lists/*
+ENV RAILS_ENV=production \
+    RACK_ENV=production \
+    BUNDLE_DEPLOYMENT={{if .Lock}}1{{else}}0{{end}} \
+    BUNDLE_PATH=/usr/local/bundle \
+    BUNDLE_WITHOUT=development:test
+
+FROM base AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential git libpq-dev libmariadb-dev libyaml-dev pkg-config \
+ && rm -rf /var/lib/apt/lists/*
+COPY Gemfile Gemfile.lock* ./
+RUN bundle install \
+ && rm -rf ~/.bundle/ "${BUNDLE_PATH}"/ruby/*/cache
+COPY . .
+{{- range .BuildArgs}}
+ARG {{.}}
+ENV {{.}}=${{"{"}}{{.}}{{"}"}}
+{{- end}}
+{{- if .Assets}}
+COPY --from=assets /app/app/assets/builds ./app/assets/builds
+{{- end}}
+{{- if eq .Entry "assets"}}
+RUN SECRET_KEY_BASE_DUMMY=1 SKIP_JS_BUILD=1 SKIP_CSS_BUILD=1 ./bin/rails assets:precompile
+{{- end}}
+
+FROM base AS runtime
+COPY --from=build /usr/local/bundle /usr/local/bundle
+COPY --from=build /app /app
+RUN useradd --create-home --uid 10001 app \
+ && mkdir -p tmp log storage db \
+ && chown -R app:app tmp log storage db
+USER app
+ENV PORT={{.Port}}
+EXPOSE {{.Port}}
+CMD {{template "start" .}}

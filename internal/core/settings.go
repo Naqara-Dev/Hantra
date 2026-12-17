@@ -66,7 +66,6 @@ func (c *Core) SetSetting(key, value string) error {
 	return c.DB.SetSetting(key, value)
 }
 
-
 type SystemStatus struct {
 	Docker     *dockerx.Status `json:"docker"`
 	KamalImage string          `json:"kamalImage"`

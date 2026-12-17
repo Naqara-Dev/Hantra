@@ -48,3 +48,23 @@ test('health path, service name, branch', () => {
   for (const b of ['', 'main', 'release/1.2', 'feat/x-y']) assert.equal(r(v.branch(b)), 'ok', b)
   for (const b of ['-x', 'a..b', 'a b', 'a~1', 'a^', 'a:b', 'x.lock', 'a/.b', '/a', 'a/', '@', 'a@{1}', 'a\\b']) assert.equal(r(v.branch(b)), 'format', b)
 })
+
+test('image references', () => {
+  const sha = '0123456789abcdef'.repeat(4)
+  for (const i of ['nginx', 'nginx:1.27.3', 'n8nio/n8n:1.80.0', ' ghcr.io/org/app:1.2.3 ', 'localhost:5000/team/app:dev',
+    'registry.example.com:8443/a/b/c:v1', `library/postgres@sha256:${sha}`, `ghcr.io/org/app:1.0@sha256:${sha}`, 'my_org/my-app__x:latest', '[::1]:5000/app:1'])
+    assert.equal(r(v.image(i)), 'ok', i)
+  const bad: [string, string, string?][] = [
+    ['', 'required'], ['  ', 'required'], ['Nginx', 'format', 'image'], ['Org/app:1', 'format', 'image'], ['ghcr.io/Org/app', 'format', 'image'],
+    ['https://ghcr.io/org/app', 'format', 'imageScheme'], ['ghcr.io/org/app 1.0', 'whitespace'], ['user:pass@ghcr.io/org/app', 'format', 'imageCredentials'],
+    ['app@sha256:abc', 'format'], ['app:', 'format'], ['app:-bad', 'format'], ['app:.bad', 'format'], [':tag', 'format'], ['/app', 'format'],
+    ['app/', 'format'], ['a//b', 'format'], ['-app', 'format'], ['app-', 'format'], ['ghcr.io:99999/app', 'format'], ['ghcr.io:0/app', 'format'],
+    ['app;rm -rf /', 'whitespace'], ['app$(id)', 'format'], ['app\nFROM evil', 'controlChars'], ['app:1\u0000', 'controlChars'], ['app:x/y', 'format'],
+  ]
+  for (const [i, want, hint] of bad) {
+    const got = v.image(i)
+    assert.equal(r(got), want, JSON.stringify(i))
+    if (hint) assert.equal(got?.params?.hint, hint, JSON.stringify(i))
+  }
+  assert.notEqual(r(v.image('a' + '/abcdefghij'.repeat(30))), 'ok')
+})

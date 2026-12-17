@@ -1,0 +1,15 @@
+{{template "header" .}}
+FROM {{sdk .Runtime}} AS build
+WORKDIR /src
+COPY . .
+RUN dotnet publish {{q .Entry}} -c Release -o /out
+
+FROM {{aspnet .Runtime}} AS runtime
+WORKDIR /app
+COPY --from=build /out .
+ENV ASPNETCORE_HTTP_PORTS={{.Port}} \
+    PORT={{.Port}} \
+    DOTNET_ROLL_FORWARD=Major
+USER $APP_UID
+EXPOSE {{.Port}}
+CMD {{template "start" .}}

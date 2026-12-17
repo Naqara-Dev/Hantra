@@ -149,6 +149,7 @@ type Project struct {
 	GitURL          string            `json:"gitUrl"`
 	GitBranch       string            `json:"gitBranch"`
 	GitCredRef      string            `json:"gitCredRef"`
+	Image           string            `json:"image"` // prebuilt image (source_type image)
 	Framework       string            `json:"framework"`
 	PackageManager  string            `json:"packageManager"`
 	AppPort         int               `json:"appPort"`
@@ -159,13 +160,13 @@ type Project struct {
 }
 
 const projectCols = `id, name, source_type, local_path, git_url, git_branch, git_cred_ref, framework, package_manager,
- app_port, healthcheck_path, dockerfile_mode, managed_files, created_at`
+ app_port, healthcheck_path, dockerfile_mode, managed_files, created_at, image`
 
 func scanProject(sc interface{ Scan(...any) error }) (*Project, error) {
 	var p Project
 	var mf string
 	err := sc.Scan(&p.ID, &p.Name, &p.SourceType, &p.LocalPath, &p.GitURL, &p.GitBranch, &p.GitCredRef, &p.Framework,
-		&p.PackageManager, &p.AppPort, &p.HealthcheckPath, &p.DockerfileMode, &mf, &p.CreatedAt)
+		&p.PackageManager, &p.AppPort, &p.HealthcheckPath, &p.DockerfileMode, &mf, &p.CreatedAt, &p.Image)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -203,13 +204,13 @@ func (s *Store) SaveProject(p *Project) error {
 		p.ManagedFiles = map[string]string{}
 	}
 	mf, _ := json.Marshal(p.ManagedFiles)
-	_, err := s.DB.Exec(`INSERT INTO projects (`+projectCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(id) DO UPDATE SET name=excluded.name, source_type=excluded.source_type, local_path=excluded.local_path,
+	_, err := s.DB.Exec(`INSERT INTO projects (`+projectCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(id) DO UPDATE SET name=excluded.name, source_type=excluded.source_type, local_path=excluded.local_path, image=excluded.image,
  git_url=excluded.git_url, git_branch=excluded.git_branch, git_cred_ref=excluded.git_cred_ref, framework=excluded.framework,
  package_manager=excluded.package_manager, app_port=excluded.app_port, healthcheck_path=excluded.healthcheck_path,
  dockerfile_mode=excluded.dockerfile_mode, managed_files=excluded.managed_files`,
 		p.ID, p.Name, p.SourceType, p.LocalPath, p.GitURL, p.GitBranch, p.GitCredRef, p.Framework, p.PackageManager,
-		p.AppPort, p.HealthcheckPath, p.DockerfileMode, string(mf), p.CreatedAt)
+		p.AppPort, p.HealthcheckPath, p.DockerfileMode, string(mf), p.CreatedAt, p.Image)
 	return err
 }
 

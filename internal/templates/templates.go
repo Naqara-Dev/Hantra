@@ -7,7 +7,11 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"hantra/internal/apperr"
+	"strings"
 	"text/template"
+
+	"hantra/internal/detect"
 )
 
 //go:embed files/*
@@ -21,7 +25,68 @@ const (
 	BunVersion      = "1.4.5"
 )
 
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"q": Quote}).ParseFS(files, "files/*.tmpl"))
+// Images pins the base image of every other stack.
+var Images = map[string]string{
+	"bun":        "oven/bun:1.4.5-alpine",
+	"deno":       "denoland/deno:2.9.9",
+	"python":     "python:3.14.11-slim-trixie",
+	"go":         "golang:1.27.5-alpine3.25",
+	"alpine":     "alpine:3.25.1",
+	"rust":       "rust:1.100.1-slim-trixie",
+	"debian":     "debian:trixie-20261123-slim",
+	"frankenphp": "dunglas/frankenphp:1.14.1-php8.4.28-trixie",
+	"composer":   "composer:2.11.4",
+	"ruby":       "ruby:3.4.13-slim-trixie",
+	"jdk":        "eclipse-temurin:21.0.13_9-jdk-noble",
+	"jre":        "eclipse-temurin:21.0.13_9-jre-noble",
+	"maven":      "maven:3.9.16-eclipse-temurin-21",
+	"gradle":     "gradle:8.14.9-jdk21-noble",
+	"elixir":     "hexpm/elixir:1.19.7-erlang-28.5.0.10-debian-trixie-20261123-slim",
+}
+
+// Python tools, pinned like the images.
+var PyTools = map[string]string{"uv": "0.13.17", "poetry": "2.5.3", "pipenv": "2026.14.1"}
+
+// Dotnet pins the SDK and ASP.NET runtime per channel.
+var Dotnet = map[string][2]string{
+	"8.0":  {"mcr.microsoft.com/dotnet/sdk:8.0.428-noble", "mcr.microsoft.com/dotnet/aspnet:8.0.34-noble"},
+	"9.0":  {"mcr.microsoft.com/dotnet/sdk:9.0.321-noble", "mcr.microsoft.com/dotnet/aspnet:9.0.23-noble"},
+	"10.0": {"mcr.microsoft.com/dotnet/sdk:10.0.405-noble", "mcr.microsoft.com/dotnet/aspnet:10.0.16-noble"},
+}
+
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{
+	"q":      Quote,
+	"img":    func(k string) string { return Images[k] },
+	"pytool": func(k string) string { return k + "==" + PyTools[k] },
+	"exec":   ExecForm,
+	"sdk":    func(ch string) string { return Dotnet[dotnetChannel(ch)][0] },
+	"aspnet": func(ch string) string { return Dotnet[dotnetChannel(ch)][1] },
+}).ParseFS(files, "files/*.tmpl"))
+
+func dotnetChannel(ch string) string {
+	if _, ok := Dotnet[ch]; ok {
+		return ch
+	}
+	return "10.0"
+}
+
+// ExecForm renders a start command as a JSON exec array. Plain commands
+// are split on spaces; anything with shell syntax or variables runs
+// through sh, with exec so the app receives signals directly.
+func ExecForm(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	var parts []string
+	if strings.ContainsAny(cmd, "$&|;<>()`'\"*?~") {
+		if !strings.ContainsAny(cmd, "&|;") && !strings.HasPrefix(cmd, "exec ") {
+			cmd = "exec " + cmd
+		}
+		parts = []string{"sh", "-c", cmd}
+	} else {
+		parts = strings.Fields(cmd)
+	}
+	b, _ := json.Marshal(parts)
+	return string(b)
+}
 
 // Quote renders a YAML safe double quoted scalar (JSON strings are valid YAML).
 func Quote(s string) string {
@@ -29,7 +94,13 @@ func Quote(s string) string {
 	return string(b)
 }
 
+// Hints are the stack details detection found (see detect.Hints).
+type Hints = detect.Hints
+
 type DockerfileData struct {
+	Hints
+	Stack      string
+	Image      string // prebuilt image for the image stack
 	NodeImage  string
 	NginxImage string
 	PMSetup    string
@@ -75,9 +146,14 @@ func NewDockerfileData(pm string, hasBuild bool, port int, outputDir string, sta
 	return d
 }
 
-// Dockerfile renders the template for a framework (nextjs, vite, node, static).
+// Dockerfile renders the template for a stack key (see detect.Stacks).
 func Dockerfile(framework string, d DockerfileData) ([]byte, error) {
-	name := "Dockerfile." + framework + ".tmpl"
+	s, ok := detect.Lookup(framework)
+	if !ok {
+		return nil, fmt.Errorf("no Dockerfile template for %q", framework)
+	}
+	d.Stack = framework
+	name := "Dockerfile." + s.Template + ".tmpl"
 	if tpl.Lookup(name) == nil {
 		return nil, fmt.Errorf("no Dockerfile template for %q", framework)
 	}
@@ -115,7 +191,14 @@ type DeployData struct {
 	SecretKeys []string
 }
 
+// Arches Kamal can build for. Anything else, say a strange reply from a
+// server's uname, is refused instead of being written into the config.
+var Arches = map[string]bool{"amd64": true, "arm64": true}
+
 func DeployYML(d DeployData) ([]byte, error) {
+	if !Arches[d.Arch] {
+		return nil, apperr.New(apperr.ArchMismatch, "arch", d.Arch)
+	}
 	var buf bytes.Buffer
 	if err := tpl.ExecuteTemplate(&buf, "deploy.yml.tmpl", d); err != nil {
 		return nil, err

@@ -21,7 +21,7 @@ registry:
   server: localhost:5555
 
 builder:
-  arch: {{.Arch}}
+  arch: {{q .Arch}}
   context: .
   dockerfile: {{q .Dockerfile}}
 {{- if .BuildArgs}}

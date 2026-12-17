@@ -23,3 +23,4 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN {{.RunScript}} build
 {{- end}}
 {{end}}
+{{define "start"}}{{if .StartCmd}}{{exec .StartCmd}}{{else}}["sh", "-c", "echo 'hantra: no start command found. Add a Procfile with a web: line or your own Dockerfile.' >&2; exit 1"]{{end}}{{end}}

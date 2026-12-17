@@ -573,3 +573,52 @@ func ID(field, s string) error {
 	}
 	return nil
 }
+
+// Image references, following the Docker reference grammar.
+var (
+	imgDomainPart = `[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?`
+	imgDomain     = `(?:` + imgDomainPart + `(?:\.` + imgDomainPart + `)*|\[[0-9a-fA-F:]+\])(?::[0-9]{1,5})?`
+	imgPath       = `[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*`
+	imageRe       = regexp.MustCompile(`^(?:(` + imgDomain + `)/)?(` + imgPath + `(?:/` + imgPath + `)*)(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?(?:@(sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128}))?$`)
+	imgPathOnlyRe = regexp.MustCompile(`^` + imgPath + `$`)
+)
+
+// ImageRef checks a prebuilt image such as ghcr.io/org/app:1.2.3 or
+// n8nio/n8n@sha256:... and returns it trimmed.
+func ImageRef(field, s string) (string, error) {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "":
+		return "", Fail(field, Required)
+	case hasControl(s):
+		return "", Fail(field, Control)
+	case strings.ContainsAny(s, " \t"):
+		return "", Fail(field, Whitespace)
+	case strings.Contains(s, "://"):
+		return "", Fail(field, Format, "hint", "imageScheme")
+	case len(s) > 512:
+		return "", Fail(field, TooLong, "max", "512")
+	}
+	if at := strings.Index(s, "@"); at >= 0 && !strings.HasPrefix(s[at+1:], "sha256:") && !strings.HasPrefix(s[at+1:], "sha512:") {
+		return "", Fail(field, Format, "hint", "imageCredentials")
+	}
+	m := imageRe.FindStringSubmatch(s)
+	if m == nil {
+		return "", Fail(field, Format, "hint", "image")
+	}
+	domain, path := m[1], m[2]
+	// A first part without a dot, a port or "localhost" is a path, not a
+	// registry, so it must be lowercase too.
+	if domain != "" && !strings.ContainsAny(domain, ".:[") && domain != "localhost" && !imgPathOnlyRe.MatchString(domain) {
+		return "", Fail(field, Format, "hint", "image")
+	}
+	if i := strings.LastIndex(domain, ":"); i > 0 && !strings.HasSuffix(domain, "]") {
+		if n, err := strconv.Atoi(domain[i+1:]); err != nil || n < 1 || n > 65535 {
+			return "", Fail(field, Format)
+		}
+	}
+	if len(domain)+1+len(path) > 255 {
+		return "", Fail(field, TooLong, "max", "255")
+	}
+	return s, nil
+}

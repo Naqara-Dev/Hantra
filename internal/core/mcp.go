@@ -218,7 +218,9 @@ func projectInfo(p *ProjectView, full bool) map[string]any {
 	if full {
 		m["appPort"] = p.AppPort
 		m["healthcheckPath"] = p.HealthcheckPath
-		if p.SourceType == "git" {
+		if p.SourceType == "image" {
+			m["image"] = p.Image
+		} else if p.SourceType == "git" {
 			m["gitUrl"] = p.GitURL
 			m["branch"] = p.GitBranch
 		} else {

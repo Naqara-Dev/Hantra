@@ -1,0 +1,23 @@
+{{template "header" .}}
+FROM {{img "bun"}} AS build
+WORKDIR /app
+COPY package.json bun.lock* bun.lockb* .npmrc* ./
+RUN if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
+COPY . .
+{{- range .BuildArgs}}
+ARG {{.}}
+ENV {{.}}=${{"{"}}{{.}}{{"}"}}
+{{- end}}
+{{- if .HasBuild}}
+RUN bun run build
+{{- end}}
+
+FROM {{img "bun"}} AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT={{.Port}} \
+    HOST=0.0.0.0
+COPY --from=build --chown=bun:bun /app ./
+USER bun
+EXPOSE {{.Port}}
+CMD {{if .StartCmd}}{{exec .StartCmd}}{{else}}["bun", "run", "start"]{{end}}

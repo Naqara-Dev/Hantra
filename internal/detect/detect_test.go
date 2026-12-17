@@ -17,7 +17,7 @@ func TestFixtures(t *testing.T) {
 		{"express", Node, "npm", 4000, false},
 		{"hono-bun", Node, "bun", 3000, false},
 		{"static-html", Static, "", StaticPort, false},
-		{"unknown", Unknown, "", 3000, false},
+		{"unknown", Python, "", 8000, false},
 		{"with-dockerfile", Dockerfile, "npm", 80, false},
 	}
 	for _, c := range cases {

@@ -1,0 +1,20 @@
+{{template "header" .}}
+FROM {{img "deno"}}
+WORKDIR /app
+RUN chown deno:deno /app
+USER deno
+ENV PORT={{.Port}}
+COPY --chown=deno:deno . .
+{{- range .BuildArgs}}
+ARG {{.}}
+ENV {{.}}=${{"{"}}{{.}}{{"}"}}
+{{- end}}
+RUN if [ -f deno.json ] || [ -f deno.jsonc ] || [ -f package.json ]; then deno install; fi
+{{- if .HasBuild}}
+RUN deno task build
+{{- end}}
+{{- if .Entry}}
+RUN deno cache {{.Entry}}
+{{- end}}
+EXPOSE {{.Port}}
+CMD {{template "start" .}}
