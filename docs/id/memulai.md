@@ -10,7 +10,7 @@
    dan port. Pilih server dan, kalau ada, domain.
 4. **Arahkan domain.** Buat record A untuk domain dengan nilai IP server.
    Hantra mengeceknya sebelum deploy pertama.
-5. **Isi env dan rahasia** di tab Env & rahasia. Tandai yang sensitif sebagai
+5. **Isi env dan rahasia** di tab Env & rahasia milik proyek. Tandai yang sensitif sebagai
    rahasia: nilainya masuk ke vault terenkripsi dan tidak pernah muncul di log.
 6. **Deploy.** Deploy pertama menyiapkan server dan butuh beberapa menit.
    Deploy berikutnya hanya mengirim bagian yang berubah.

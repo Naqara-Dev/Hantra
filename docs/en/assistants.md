@@ -19,6 +19,15 @@ restart** is on by default. Hantra then shows a dialog naming the assistant and
 the project, and the action only starts after you click **Allow**. A request
 nobody answers is dropped after two minutes.
 
+On a machine without a window, set the level from the command line, then start
+or restart `hantra serve`:
+
+```sh
+hantra assistants read      # or: deploy, off
+```
+
+Approval dialogs then appear in the web portal.
+
 ## Connect a client
 
 Clients start `hantra mcp`, a small bridge that relays to Hantra over a socket
