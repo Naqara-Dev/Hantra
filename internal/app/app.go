@@ -245,8 +245,8 @@ func (s *Servers) SetProxyPort(ctx context.Context, id string, port int) (*store
 
 // WebServerBlock is the config to add to the server's web server so the
 // target's domain reaches its app in shared mode.
-func (s *Servers) WebServerBlock(targetID, owner string) (*core.WebServerBlock, error) {
-	return s.c.WebServerBlock(targetID, owner)
+func (s *Servers) WebServerBlock(ctx context.Context, targetID, owner string) (*core.WebServerBlock, error) {
+	return s.c.WebServerBlock(ctx, targetID, owner)
 }
 
 // Projects
@@ -269,6 +269,11 @@ func (p *Projects) Create(ctx context.Context, in core.ProjectInput) (*core.Proj
 }
 func (p *Projects) Update(id string, up core.ProjectUpdate) (*core.ProjectView, error) {
 	return p.c.UpdateProject(id, up)
+}
+
+// CheckSite opens the app's public address and says why it fails, if it does.
+func (p *Projects) CheckSite(ctx context.Context, targetID string) (*core.SiteCheck, error) {
+	return p.c.CheckSite(ctx, targetID)
 }
 
 // Icon returns the project's favicon as a data: URL, or "".

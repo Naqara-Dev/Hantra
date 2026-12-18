@@ -159,16 +159,46 @@ func TestAllCloudflare(t *testing.T) {
 }
 
 func TestWebServerConfig(t *testing.T) {
-	n := webServerConfig("nginx", "app.example.com", 8080)
+	n := webServerConfig("nginx", "app.example.com", 8080, false)
 	for _, want := range []string{"server_name app.example.com;", "proxy_pass http://127.0.0.1:8080;", "proxy_set_header Host $host;", "X-Forwarded-Proto $scheme"} {
 		if !strings.Contains(n, want) {
 			t.Fatalf("nginx block lacks %q:\n%s", want, n)
 		}
 	}
-	if got := webServerConfig("caddy", "app.example.com", 9000); got != "app.example.com {\n\treverse_proxy 127.0.0.1:9000\n}\n" {
+	if strings.Contains(n, "real_ip") {
+		t.Fatalf("real IP lines without Cloudflare:\n%s", n)
+	}
+	if got := webServerConfig("caddy", "app.example.com", 9000, false); got != "app.example.com {\n\treverse_proxy 127.0.0.1:9000\n}\n" {
 		t.Fatalf("caddy: %q", got)
 	}
-	if a := webServerConfig("apache2", "app.example.com", 8080); !strings.Contains(a, "ProxyPass / http://127.0.0.1:8080/") {
-		t.Fatalf("apache: %s", a)
+	a := webServerConfig("apache2", "app.example.com", 8080, false)
+	for _, want := range []string{"ProxyPass / http://127.0.0.1:8080/", "ProxyPreserveHost On", "a2enmod proxy proxy_http headers", "RequestHeader set X-Forwarded-Proto"} {
+		if !strings.Contains(a, want) {
+			t.Fatalf("apache lacks %q:\n%s", want, a)
+		}
+	}
+}
+
+// Behind Cloudflare the visitor's scheme comes from Cloudflare's header, or
+// Flexible mode sends the app into a redirect loop.
+func TestWebServerConfigCloudflare(t *testing.T) {
+	n := webServerConfig("nginx", "app.example.com", 8080, true)
+	for _, want := range []string{"X-Forwarded-Proto $http_x_forwarded_proto;", "real_ip_header CF-Connecting-IP;", "set_real_ip_from 173.245.48.0/20;", "set_real_ip_from 2606:4700::/32;", "whole domain"} {
+		if !strings.Contains(n, want) {
+			t.Fatalf("nginx block lacks %q:\n%s", want, n)
+		}
+	}
+	if strings.Contains(n, "$scheme") {
+		t.Fatalf("nginx still uses $scheme:\n%s", n)
+	}
+	a := webServerConfig("apache2", "app.example.com", 8080, true)
+	if strings.Contains(a, "RequestHeader set X-Forwarded-Proto") || !strings.Contains(a, "a2enmod proxy proxy_http\n") {
+		t.Fatalf("apache behind Cloudflare:\n%s", a)
+	}
+	if c := webServerConfig("caddy", "app.example.com", 8080, true); !strings.Contains(c, "Full (strict)") {
+		t.Fatalf("caddy behind Cloudflare:\n%s", c)
+	}
+	if applyCommand("nginx") != "sudo nginx -t && sudo systemctl reload nginx" || !strings.HasPrefix(applyCommand("apache2"), "sudo apachectl configtest && ") {
+		t.Fatal("apply commands")
 	}
 }

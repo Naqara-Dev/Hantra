@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -87,7 +88,7 @@ docker run -d --name site --network host -v /root/nginx:/etc/nginx/conf.d:ro ngi
 		t.Fatalf("old site after deploy: %d %q", st, body)
 	}
 
-	block, err := h.b.Servers.WebServerBlock(tid, "nginx")
+	block, err := h.b.Servers.WebServerBlock(context.Background(), tid, "nginx")
 	if err != nil || !strings.Contains(block.Config, "server_name app.e2e.test;") {
 		t.Fatalf("block: %v %+v", err, block)
 	}

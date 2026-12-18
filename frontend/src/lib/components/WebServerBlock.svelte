@@ -10,11 +10,20 @@
 
   let owner = $state('nginx')
   let config = $state('')
+  let apply = $state('')
+  let cloudflare = $state(false)
 
   $effect(() => {
     const o = owner
     void domain
-    Servers.WebServerBlock(targetId, o).then((b) => (config = b?.config ?? ''), () => (config = ''))
+    Servers.WebServerBlock(targetId, o).then(
+      (b) => {
+        config = b?.config ?? ''
+        apply = b?.apply ?? ''
+        cloudflare = !!b?.cloudflare
+      },
+      () => (config = ''),
+    )
   })
 </script>
 
@@ -25,7 +34,12 @@
       <Segmented label={t('server.kind.web')} bind:value={owner} options={[{ id: 'nginx', label: 'nginx' }, { id: 'caddy', label: 'Caddy' }, { id: 'apache2', label: 'Apache' }]} />
     </div>
     <p class="small muted">{t('webBlock.text')}</p>
+    {#if cloudflare}<p class="small muted">{t('webBlock.cloudflare', { domain })}</p>{/if}
     <CopyField value={config} wrap />
+    {#if apply}
+      <p class="small muted">{t('webBlock.apply')}</p>
+      <CopyField value={apply} />
+    {/if}
   </div>
 {/if}
 

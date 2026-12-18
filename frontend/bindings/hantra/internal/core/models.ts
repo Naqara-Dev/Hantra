@@ -358,6 +358,23 @@ export interface Settings {
     "updateCheck": boolean;
 }
 
+/**
+ * SiteCheck is what a visitor gets at the app's public address. A deploy can
+ * pass its health check on the server while the address still fails in
+ * front of it (a Cloudflare setting, a firewall, a missing certificate), so
+ * after a deploy Hantra opens the address itself and says what is wrong.
+ */
+export interface SiteCheck {
+    "url": string;
+    "ok": boolean;
+
+    /**
+     * why it doesn't open; "" when OK
+     */
+    "note": string;
+    "params": { [_ in string]?: string } | null;
+}
+
 export interface StageEvent {
     "runId": string;
     "stage": string;
@@ -432,5 +449,19 @@ export interface WebServerBlock {
      * nginx | caddy | apache2
      */
     "owner": string;
+
+    /**
+     * what to add
+     */
     "config": string;
+
+    /**
+     * test the config, then reload
+     */
+    "apply": string;
+
+    /**
+     * the domain goes through Cloudflare
+     */
+    "cloudflare": boolean;
 }

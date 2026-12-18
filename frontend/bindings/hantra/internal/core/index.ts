@@ -30,6 +30,7 @@ export type {
     ServerUpdate,
     ServerView,
     Settings,
+    SiteCheck,
     StageEvent,
     SystemStatus,
     UpdateStatus,

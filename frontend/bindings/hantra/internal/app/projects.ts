@@ -15,6 +15,13 @@ import * as sshx$0 from "../sshx/models.js";
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 
+/**
+ * CheckSite opens the app's public address and says why it fails, if it does.
+ */
+export function CheckSite(targetID: string): $CancellablePromise<core$0.SiteCheck | null> {
+    return $Call.ByID(2001249396, targetID);
+}
+
 export function Create($in: core$0.ProjectInput): $CancellablePromise<core$0.ProjectView | null> {
     return $Call.ByID(4256624197, $in);
 }

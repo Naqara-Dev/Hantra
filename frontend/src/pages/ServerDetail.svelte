@@ -82,6 +82,9 @@
       toasts.push(t('server.trafficSaved'))
     } catch (e) {
       trafficErr = toAppError(e)
+      // The port is taken: put the free one Hantra found in the field.
+      const free = Number(trafficErr.params.free)
+      if (trafficErr.code === 'PROXY_PORT_TAKEN' && free) sharedPort = free
     } finally {
       busy = false
     }

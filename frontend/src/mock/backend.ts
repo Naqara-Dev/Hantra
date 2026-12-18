@@ -339,6 +339,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     await wait(600)
     const srv = db.servers.find((x) => x.id === sid) as any
     if (new URLSearchParams(location.search).has('proxylocked')) throw appError('PROXY_MODE_LOCKED')
+    if (port === 8080 && new URLSearchParams(location.search).has('porttaken')) throw appError('PROXY_PORT_TAKEN', { port: '8080', free: '8082' })
     srv.proxyPort = port
     return { ...srv }
   },
@@ -347,9 +348,18 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const srv = db.servers.find((x) => x.id === p?.target?.serverId) as any
     if (!srv?.proxyPort || !p?.target?.domain) return { owner: '', config: '' }
     const d = p.target.domain, up = `127.0.0.1:${srv.proxyPort}`
-    if (owner === 'caddy') return { owner, config: `${d} {\n\treverse_proxy ${up}\n}\n` }
-    if (owner === 'apache2') return { owner, config: `<VirtualHost *:80>\n    ServerName ${d}\n    ProxyPreserveHost On\n    ProxyPass / http://${up}/ upgrade=websocket\n    ProxyPassReverse / http://${up}/\n</VirtualHost>\n` }
-    return { owner: 'nginx', config: `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${d};\n    # For HTTPS, copy the listen 443 and ssl_certificate lines\n    # from one of your other sites.\n\n    location / {\n        proxy_pass http://${up};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n    }\n}\n` }
+    const cloudflare = true
+    if (owner === 'caddy') return { owner, cloudflare, apply: 'sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy', config: `# Cloudflare: set SSL/TLS to Full (strict). Caddy sends HTTP to\n# HTTPS itself, so Flexible would redirect in a loop.\n${d} {\n\treverse_proxy ${up}\n}\n` }
+    if (owner === 'apache2') return { owner, cloudflare, apply: 'sudo apachectl configtest && sudo systemctl reload apache2', config: `<VirtualHost *:80>\n    ServerName ${d}\n    ProxyPreserveHost On\n    ProxyPass / http://${up}/ upgrade=websocket\n    ProxyPassReverse / http://${up}/\n</VirtualHost>\n` }
+    return { owner: 'nginx', cloudflare, apply: 'sudo nginx -t && sudo systemctl reload nginx', config: `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${d};\n    # For HTTPS, copy the listen 443 and ssl_certificate lines\n    # from one of your other sites.\n\n    location / {\n        proxy_pass http://${up};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n    }\n}\n` }
+  },
+  'Projects.CheckSite': async (tid: string) => {
+    await wait(1400)
+    const p = db.projects.find((x) => x.target?.id === tid)
+    const u = p?.url ?? ''
+    const domain = p?.target?.domain ?? ''
+    if (new URLSearchParams(location.search).has('siteloop')) return { url: u, ok: false, note: 'cfFlexible', params: { url: u, domain, status: '301' } }
+    return { url: u, ok: true, note: '', params: { url: u, domain, status: '200' } }
   },
   'Servers.ScanHostKey': async () => {
     await wait(600)

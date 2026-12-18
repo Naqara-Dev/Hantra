@@ -208,16 +208,28 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 		}
 	}
 
-	// DNS only matters with a domain and HTTPS.
-	if srv != nil && t.Domain != "" && t.SSL {
+	// The address: where the domain points and, once the app is live, what
+	// a visitor actually gets there.
+	if srv != nil && t.Domain != "" && (t.SSL || srv.ProxyPort > 0 || t.SetupDone) {
 		wg.Go(func() {
+			params := map[string]string{"domain": t.Domain}
 			note, err := c.DNSStatus(ctx, t.Domain, srv.Host)
 			if err != nil {
 				code, params := codeOf(err)
 				set("dns", CheckWarn, code, "", "", params)
 				return
 			}
-			set("dns", CheckOK, "", note, "", map[string]string{"domain": t.Domain})
+			if t.SetupDone {
+				if site := checkSite(ctx, t, srv); !site.OK {
+					set("dns", CheckWarn, "", site.Note, "", site.Params)
+					return
+				}
+			} else if note == "behindCloudflare" && t.SSL && srv.ProxyPort == 0 {
+				// kamal-proxy will redirect HTTP to HTTPS; Cloudflare's
+				// Flexible mode sends HTTP, so the two would loop.
+				note = "cloudflareSetup"
+			}
+			set("dns", CheckOK, "", note, "", params)
 		})
 	} else {
 		set("dns", CheckSkip, "", "", "", nil)

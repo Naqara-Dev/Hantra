@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Deploys } from '../api'
+  import { Deploys, Projects, type SiteCheck } from '../api'
   import type { LiveRun } from '../stores/runs.svelte'
   import { t, tk, fmtDuration } from '../i18n.svelte'
   import Icon from './Icon.svelte'
@@ -44,6 +44,32 @@
 
   const total = $derived(run.finishedAt && run.startedAt ? fmtDuration(run.finishedAt - run.startedAt) : '')
   const url = $derived(live.finished?.url ?? '')
+
+  // After a deploy, open the public address the way a visitor would: the
+  // health check only proves the app answers on the server.
+  const visible = $derived(status === 'success' && !!url && (run.kind === 'deploy' || run.kind === 'setup' || run.kind === 'rollback'))
+  let site = $state<SiteCheck | null>(null)
+  let checking = $state(false)
+  let checkedRun = ''
+
+  async function checkSite() {
+    checking = true
+    try {
+      site = await Projects.CheckSite(run.targetId)
+    } catch {
+      site = null
+    } finally {
+      checking = false
+    }
+  }
+
+  $effect(() => {
+    if (visible && checkedRun !== run.id) {
+      checkedRun = run.id
+      site = null
+      checkSite()
+    }
+  })
 </script>
 
 <section class="panel run-panel {status}" aria-live="polite">
@@ -64,7 +90,7 @@
     {#if status === 'running'}
       <button class="btn" onclick={cancel} disabled={cancelling}><Icon name="stop" size={14} />{t('common.cancel')}</button>
     {:else}
-      {#if status === 'success' && url && (run.kind === 'deploy' || run.kind === 'setup' || run.kind === 'rollback')}
+      {#if visible}
         <a class="btn deploy" href={url} target="_blank" rel="noreferrer"><Icon name="external" size={15} />{t('deploy.openSite')}</a>
       {/if}
       <button class="btn ghost icon" onclick={onclose} aria-label={t('common.close')}><Icon name="x" size={16} /></button>
@@ -73,6 +99,26 @@
 
   {#if run.stages?.length}
     <div class="route"><RouteLine stages={run.stages} /></div>
+  {/if}
+
+  {#if visible}
+    {#if checking && !site}
+      <p class="site small muted" role="status"><Icon name="globe" size={14} />{t('site.checking', { url })}</p>
+    {:else if site?.ok}
+      <p class="site small muted" role="status"><Icon name="circle-check" size={14} />{t('site.ok', { url: site.url })}</p>
+    {:else if site}
+      <div class="note warn site-bad" role="alert">
+        <Icon name="alert" size={16} />
+        <div>
+          <strong>{t('site.title', { domain: site.params?.domain ?? url })}</strong>
+          <p>{tk('site.note.' + site.note, site.params ?? {})}</p>
+          <div class="acts">
+            <button class="btn sm" onclick={checkSite} disabled={checking}><Icon name="refresh" size={14} />{t('site.checkAgain')}</button>
+            {#if site.note === 'serverError'}<button class="btn sm" onclick={onlogs}>{t('ops.openAppLogs')}</button>{/if}
+          </div>
+        </div>
+      </div>
+    {/if}
   {/if}
 
   {#if finished && status === 'failed'}
@@ -108,5 +154,9 @@
   .route { padding: 6px 0 0; }
   .disclose { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink-2); font-weight: 500; cursor: pointer; }
   .logs { display: flex; flex-direction: column; gap: 10px; }
+  .site { display: flex; align-items: center; gap: 6px; margin: -6px 0 0; }
+  .site-bad strong { display: block; color: var(--ink); margin-bottom: 2px; }
+  .site-bad p { margin: 0; }
+  .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; cursor: pointer; font: inherit; }
 </style>
