@@ -91,6 +91,13 @@
   // or holds secrets: the new server would receive them.
   const serverLocked = $derived(isPortal && !!(project.target?.serverId || project.target?.secretKeys?.length))
 
+  const serverHost = $derived(servers.find((s) => s.id === form.serverId)?.host ?? '')
+  const domainHint = $derived(
+    !form.domain.trim() ? t('project.noDomainHint')
+      : /^[\d.]+$|:/.test(serverHost) ? t('project.domainHintIp', { domain: form.domain.trim(), ip: serverHost })
+      : t('project.domainHint'),
+  )
+
   async function changeFolder() {
     const path = await System.PickFolder(t('addProject.pickFolder'))
     if (path) form.localPath = path
@@ -117,7 +124,7 @@
         {#each servers as s (s.id)}<option value={s.id}>{s.name} ({s.host})</option>{/each}
       </select>
     </Field>
-    <Field label={t('project.domain')} hint={form.domain ? t('project.domainHint') : t('project.noDomainHint')} id="c-domain" error={msg('domain')}>
+    <Field label={t('project.domain')} hint={domainHint} id="c-domain" error={msg('domain')}>
       <input id="c-domain" class="input mono" bind:value={form.domain} placeholder="app.example.com" spellcheck="false" autocomplete="off" maxlength="253" aria-invalid={!!msg('domain')} />
     </Field>
     <Field label={t('project.appPort')} hint={t('project.appPortHint')} id="c-port" error={msg('appPort')}>

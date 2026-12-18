@@ -18,10 +18,13 @@ var blocked = map[string]bool{
 	"System.PickFolder":        true,
 	"System.PickFile":          true,
 	"System.LocalKeys":         true, // keys on the host, not the browser's computer
+	"System.CompleteFolder":    true, // folders on the host
+	"System.SuggestFolders":    true,
 	"System.SetPortal":         true,
 	"System.SetPortalPassword": true,
 	"System.ApplyUpdate":       true, // replaces the app on the host
 	"Projects.ParseDotenv":     true, // a path on this computer
+	"Projects.EnvFiles":        true, // files on this computer
 	"Projects.InspectFolder":   true, // a path on this computer
 	"Projects.RevealSecret":    true,
 	"Vault.Reveal":             true,

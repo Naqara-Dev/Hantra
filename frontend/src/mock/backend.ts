@@ -279,6 +279,25 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   },
   'System.CancelPull': () => {},
   'System.PickFolder': () => '~/projects/coffee-shop',
+  'System.SuggestFolders': () => [
+    { path: '/Users/you/projects/coffee-shop', display: '~/projects/coffee-shop', name: 'coffee-shop', kind: 'git' },
+    { path: '/Users/you/projects/rails/kamal-shop', display: '~/projects/rails/kamal-shop', name: 'kamal-shop', kind: 'git' },
+    { path: '/Users/you/code/blog-api', display: '~/code/blog-api', name: 'blog-api', kind: 'project' },
+    { path: '/Users/you/Desktop/landing', display: '~/Desktop/landing', name: 'landing', kind: 'project' },
+  ],
+  'System.CompleteFolder': (input: string) => {
+    const tree: Record<string, [string, string][]> = {
+      '~/': [['Desktop', ''], ['Documents', ''], ['Downloads', ''], ['code', ''], ['projects', '']],
+      '~/projects/': [['coffee-shop', 'git'], ['go', ''], ['rails', ''], ['notes', '']],
+      '~/projects/rails/': [['kamal-shop', 'git'], ['admin', 'git']],
+      '~/code/': [['blog-api', 'project']],
+    }
+    const v = input.startsWith('~') ? input : '~/' + input
+    const cut = v.lastIndexOf('/') + 1
+    const dir = v.slice(0, cut), pre = v.slice(cut).toLowerCase()
+    return (tree[dir] ?? []).filter(([n]) => n.toLowerCase().startsWith(pre))
+      .map(([name, kind]) => ({ path: '/Users/you/' + dir.slice(2) + name, display: dir + name, name, kind }))
+  },
   'System.PickFile': () => '/Users/you/Downloads/vps.pem',
   'System.LocalKeys': () => [
     { path: '/Users/you/.ssh/id_ed25519', name: 'id_ed25519', type: 'ED25519', encrypted: false },
@@ -348,7 +367,11 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const detect = py
       ? { framework: 'django', stack: 'django', language: 'python', packageManager: '', appPort: 8000, hasDockerfile: false, nextStandalone: false, hasBuildScript: false, outputDir: '', name: 'blog', isGitRepo: true, healthPath: '', notes: [] }
       : { framework: 'sveltekit', stack: 'sveltekit', language: 'node', packageManager: 'pnpm', appPort: 3000, hasDockerfile: false, nextStandalone: false, hasBuildScript: true, outputDir: '', name: 'coffee-shop', isGitRepo: true, healthPath: '', notes: ['needsAdapterNode'] }
-    return { pendingId: '', detect, version: { version: '8c1f2ab', dirty: true, commit: '8c1f2ab', message: 'Fix checkout health route' }, branches: [], existing: null }
+    const existing = /kamal|shop/i.test(path)
+      ? { service: 'shop', domain: 'shop.example.com', ssl: true, appPort: 3000, healthPath: '/up', envClear: { RAILS_ENV: 'production', WEB_CONCURRENCY: '2' },
+          secretKeys: ['RAILS_MASTER_KEY', 'DATABASE_URL', 'STRIPE_KEY'], found: ['RAILS_MASTER_KEY', 'DATABASE_URL'], hosts: ['203.0.113.10'], dockerfile: '' }
+      : null
+    return { pendingId: '', detect, version: { version: '8c1f2ab', dirty: true, commit: '8c1f2ab', message: 'Fix checkout health route' }, branches: [], existing }
   },
   'Projects.InspectGit': async (url: string, _branch: string, credID: string) => {
     url = url ?? ''
@@ -395,6 +418,11 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     return db.env[tid]
   },
   'Projects.RevealSecret': () => 'example-secret-value-9f0c',
+  'Projects.EnvFiles': () => [
+    { name: '.env.production', path: '/Users/you/projects/coffee-shop/.env.production', keys: 6 },
+    { name: '.env', path: '/Users/you/projects/coffee-shop/.env', keys: 9 },
+    { name: '.env.example', path: '/Users/you/projects/coffee-shop/.env.example', keys: 9 },
+  ],
   'Projects.ParseDotenv': () => [
     { key: 'NODE_ENV', value: 'production', isSecret: false },
     { key: 'REDIS_URL', value: 'redis://10.0.0.5:6379', isSecret: true },

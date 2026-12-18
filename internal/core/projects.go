@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,9 @@ type ProjectInput struct {
 	DockerfileMode  string `json:"dockerfileMode"`
 	ServerID        string `json:"serverId"`
 	Domain          string `json:"domain"`
+	// ImportKamal copies env vars and secrets from the project's own
+	// config/deploy.yml and .kamal/secrets.
+	ImportKamal bool `json:"importKamal"`
 }
 
 type Inspection struct {
@@ -298,15 +302,98 @@ func (c *Core) CreateProject(ctx context.Context, in ProjectInput) (*ProjectView
 	default:
 		return nil, apperr.New(apperr.Invalid, "field", "sourceType")
 	}
+	var im *kamal.Imported
+	if in.ImportKamal {
+		dir := p.LocalPath
+		if p.SourceType == "git" {
+			dir = c.workspace(id)
+		}
+		im = importKamal(dir)
+		if im != nil && len(im.Found) > 0 && !c.Vault.Unlocked() {
+			return nil, apperr.New(apperr.VaultLocked)
+		}
+	}
 	if err := c.DB.SaveProject(p); err != nil {
 		return nil, err
 	}
 	t := &store.Target{ID: sysx.NewID(), ProjectID: id, ServerID: in.ServerID, ServiceName: kamal.ServiceName(in.Name),
 		Domain: domain, SSL: true, CreatedAt: sysx.NowMs()}
+	if im != nil {
+		c.applyImport(t, im)
+	}
 	if err := c.DB.SaveTarget(t); err != nil {
 		return nil, err
 	}
 	return c.Project(id)
+}
+
+func (c *Core) serviceUsedBy(serverID, service string) bool {
+	if serverID == "" {
+		return false
+	}
+	ts, err := c.DB.TargetsForServer(serverID)
+	if err != nil {
+		return true
+	}
+	for _, o := range ts {
+		if o.ServiceName == service {
+			return true
+		}
+	}
+	return false
+}
+
+// importKamal reads a hand written Kamal setup in dir, if there is one.
+// A deploy.yml that Hantra wrote itself has nothing new to offer.
+func importKamal(dir string) *kamal.Imported {
+	b, err := os.ReadFile(filepath.Join(dir, kamal.PathDeploy))
+	if err != nil || kamal.HasMarker(b) {
+		return nil
+	}
+	im, err := kamal.Import(dir)
+	if err != nil {
+		return nil
+	}
+	return im
+}
+
+// applyImport moves env vars, secrets and the app name from an existing
+// Kamal setup onto a new target. Entries Hantra would refuse are skipped;
+// secrets without a value are kept by name so the Environment tab and the
+// readiness check ask for them.
+func (c *Core) applyImport(t *store.Target, im *kamal.Imported) {
+	t.EnvClear = map[string]string{}
+	for k, v := range im.EnvClear {
+		if validate.EnvName("envKey", k) == nil && validate.EnvValue("envValue", k, v) == nil {
+			t.EnvClear[k] = v
+		}
+	}
+	t.SecretKeys = []string{}
+	for _, k := range im.SecretKeys {
+		if validate.EnvName("envKey", k) != nil || slices.Contains(t.SecretKeys, k) {
+			continue
+		}
+		if _, clash := t.EnvClear[k]; clash {
+			continue
+		}
+		if v, ok := im.SecretValue(k); ok {
+			if validate.EnvValue("envValue", k, v) != nil {
+				continue
+			}
+			if _, err := c.Vault.Put(vault.KindEnvSecret, "target:"+t.ID, k, v, vault.MaskHint(v)); err != nil {
+				continue
+			}
+		}
+		t.SecretKeys = append(t.SecretKeys, k)
+	}
+	// Keeping the app name lets Hantra take over the app Kamal already runs.
+	// Another Hantra project on the same server keeps its name.
+	if svc, err := validate.ServiceName("serviceName", im.Service); err == nil && svc != "" && !c.serviceUsedBy(t.ServerID, svc) {
+		t.ServiceName = svc
+	}
+	if t.Domain != "" && strings.EqualFold(t.Domain, im.Domain) {
+		t.SSL = im.SSL
+	}
 }
 
 // checkProject validates and normalises the fields shared by create and
@@ -973,4 +1060,70 @@ func (c *Core) DeleteGitCredential(id string) error {
 	}
 	_ = c.Vault.DeleteScope("git:" + id)
 	return c.DB.DeleteGitCredential(id)
+}
+
+// EnvFile is a .env file found in a local project's folder.
+type EnvFile struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Keys int    `json:"keys"`
+}
+
+// envFileRank puts the files most likely meant for a server first.
+func envFileRank(name string) int {
+	switch {
+	case name == ".env.production":
+		return 0
+	case name == ".env.production.local":
+		return 1
+	case name == ".env":
+		return 2
+	case strings.Contains(name, "example") || strings.Contains(name, "sample") || strings.Contains(name, "template"):
+		return 9
+	case strings.Contains(name, "test") || strings.Contains(name, "development"):
+		return 8
+	}
+	return 5
+}
+
+// EnvFiles lists the .env files in a local project's folder, so they can
+// be imported without hunting for hidden files. Only names and key counts
+// are returned, never values.
+func (c *Core) EnvFiles(targetID string) ([]EnvFile, error) {
+	t, err := c.DB.Target(targetID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.NotFound, err, "what", "target")
+	}
+	p, err := c.DB.Project(t.ProjectID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.NotFound, err, "what", "project")
+	}
+	out := []EnvFile{}
+	if p.SourceType != "local" || p.LocalPath == "" {
+		return out, nil
+	}
+	entries, err := os.ReadDir(p.LocalPath)
+	if err != nil {
+		return out, nil
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || (name != ".env" && !strings.HasPrefix(name, ".env.")) {
+			continue
+		}
+		path := filepath.Join(p.LocalPath, name)
+		entries, err := c.ParseDotenvFile(path)
+		if err != nil || len(entries) == 0 {
+			continue
+		}
+		out = append(out, EnvFile{Name: name, Path: path, Keys: len(entries)})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := envFileRank(out[i].Name), envFileRank(out[j].Name)
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
 }

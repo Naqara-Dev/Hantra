@@ -60,6 +60,15 @@ export interface Env {
     "secrets": SecretVar[] | null;
 }
 
+/**
+ * EnvFile is a .env file found in a local project's folder.
+ */
+export interface EnvFile {
+    "name": string;
+    "path": string;
+    "keys": number;
+}
+
 export interface EnvInput {
     "clear": EnvVar[] | null;
     "secrets": SecretInput[] | null;
@@ -176,6 +185,12 @@ export interface ProjectInput {
     "dockerfileMode": string;
     "serverId": string;
     "domain": string;
+
+    /**
+     * ImportKamal copies env vars and secrets from the project's own
+     * config/deploy.yml and .kamal/secrets.
+     */
+    "importKamal": boolean;
 }
 
 export interface ProjectUpdate {

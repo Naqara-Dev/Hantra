@@ -33,6 +33,21 @@
     return Events.On('kamal:pull', (ev) => (pull = ev.data as PullProgress))
   })
 
+  // Starting Docker after reading the message should be enough: check
+  // again every few seconds instead of waiting for a click.
+  $effect(() => {
+    if (step !== 'docker' || docker?.running) return
+    const id = setInterval(() => {
+      if (!checking) app.refresh()
+    }, 3000)
+    return () => clearInterval(id)
+  })
+
+  // The one-time download starts as soon as this step shows.
+  $effect(() => {
+    if (step === 'kamal' && app.status && !app.status.kamalReady && !pulling && !pullErr && !pull) startPull()
+  })
+
   async function pickLanguage(l: Locale) {
     await app.setSetting('language', l)
   }
@@ -55,7 +70,6 @@
       pass1 = pass2 = ''
       await app.refresh()
       step = 'kamal'
-      if (!app.status?.kamalReady) startPull()
     } catch (e) {
       vaultErr = toAppError(e)
     } finally {

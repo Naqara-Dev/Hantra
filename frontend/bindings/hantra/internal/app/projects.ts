@@ -39,6 +39,13 @@ export function Env(targetID: string): $CancellablePromise<core$0.Env | null> {
     return $Call.ByID(3031895836, targetID);
 }
 
+/**
+ * EnvFiles lists the .env files in a local project's folder.
+ */
+export function EnvFiles(targetID: string): $CancellablePromise<core$0.EnvFile[] | null> {
+    return $Call.ByID(3782530203, targetID);
+}
+
 export function Get(id: string): $CancellablePromise<core$0.ProjectView | null> {
     return $Call.ByID(2380489775, id);
 }

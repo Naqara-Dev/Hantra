@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Projects, Servers, System, toAppError, type AppError, type Inspection, type ServerView, type GitCredential } from '../lib/api'
+  import { Projects, Servers, toAppError, type AppError, type Inspection, type ServerView, type GitCredential } from '../lib/api'
   import { router } from '../lib/stores/router.svelte'
   import { toasts } from '../lib/stores/toasts.svelte'
   import { t, tk } from '../lib/i18n.svelte'
@@ -9,10 +9,12 @@
   import Segmented from '../lib/components/Segmented.svelte'
   import ErrorCard from '../lib/components/ErrorCard.svelte'
   import GitAccess from '../lib/components/GitAccess.svelte'
+  import FolderInput from '../lib/components/FolderInput.svelte'
   import { fieldError, issueMsg, onField } from '../lib/forms'
   import { stacks, stackGroups, usesPM, isStack } from '../lib/stacks'
   import { isPortal } from '../lib/portal.svelte'
   import * as v from '../lib/validate'
+  import { cleanRepoUrl } from '../lib/gitref'
 
   type Step = 'source' | 'review' | 'destination'
   let step = $state<Step>('source')
@@ -41,6 +43,8 @@
   let advanced = $state(false)
   let serverId = $state('')
   let domain = $state('')
+  let importKamal = $state(true)
+  let urlBranch = ''
 
   let gitAccess: GitAccess | undefined = $state()
   let trusting = $state(false)
@@ -72,8 +76,38 @@
     // A different URL means different branches.
     void gitUrl
     branches = []
-    branch = ''
+    branch = urlBranch
+    urlBranch = ''
   })
+
+  // A browser link, "git clone …" or an address without https:// becomes
+  // a clean URL; a branch in the link is kept.
+  function tidyUrl() {
+    const r = cleanRepoUrl(gitUrl)
+    if (r.url && r.url !== gitUrl) {
+      urlBranch = r.branch
+      gitUrl = r.url
+    } else if (r.branch) branch = r.branch
+    autoBranches()
+  }
+
+  // Branches load on their own once the address looks complete. A private
+  // repo without access fails quietly here; Continue shows the real error.
+  let branchesFor = ''
+  async function autoBranches() {
+    const url = gitUrl.trim()
+    if (!url || urlHasSecret || branchesFor === url + gitCred || busy) return
+    if (!/^(https?:\/\/[^/]+\/.+\/.+|ssh:\/\/.+|[\w.-]+@[^:/\s]+:.+)/.test(url)) return
+    branchesFor = url + gitCred
+    try {
+      const list = (await Projects.GitBranches(url, gitCred)) ?? []
+      if (gitUrl.trim() !== url) return
+      branches = list
+      if (!branch || !list.includes(branch)) branch = list[0] ?? branch
+    } catch {
+      branchesFor = ''
+    }
+  }
 
   async function attempt(fn: () => Promise<void>) {
     err = null
@@ -109,8 +143,14 @@
   onMount(async () => {
     creds = ((await Projects.GitCredentials()) ?? []).filter(Boolean) as GitCredential[]
     servers = (await Servers.List()) ?? []
-    serverId = servers.find((s) => s.keyInstalled)?.id ?? servers[0]?.id ?? ''
+    pickServer()
   })
+
+  // The server named in an existing Kamal config wins, then a ready one.
+  function pickServer() {
+    const hosts = ins?.existing?.hosts ?? []
+    serverId = servers.find((s) => hosts.includes(s.host))?.id ?? servers.find((s) => s.keyInstalled)?.id ?? servers[0]?.id ?? ''
+  }
 
   const imageIssue = $derived(v.image(image))
   // ghcr.io/team/shop-api:1.2 becomes "shop-api".
@@ -134,12 +174,9 @@
     step = 'review'
   }
 
-  async function pick() {
-    const p = await System.PickFolder(t('addProject.pickFolder'))
-    if (p) {
-      folder = p
-      await inspect()
-    }
+  async function pick(p: string) {
+    folder = p
+    await inspect()
   }
 
   function listBranches() {
@@ -167,6 +204,8 @@
         if (ins!.existing.appPort) port = ins!.existing.appPort
         if (ins!.existing.domain) domain = ins!.existing.domain
         if (ins!.existing.healthPath) health = ins!.existing.healthPath
+        importKamal = true
+        pickServer()
       }
       step = 'review'
     }
@@ -180,6 +219,7 @@
         name, sourceType: kind, localPath: folder, pendingId: ins?.pendingId ?? '', gitUrl, gitBranch: branch, gitCredRef: gitCred, image: kind === 'image' ? image.trim() : '',
         framework: dockerfileMode === 'existing' ? 'dockerfile' : framework, packageManager: pm, appPort: Number(port),
         healthcheckPath: health, dockerfileMode, serverId, domain,
+        importKamal: !!ins?.existing && importKamal,
       })
       toasts.push(t('addProject.created', { name }))
       router.go({ name: 'project', id: p!.id })
@@ -200,6 +240,12 @@
     parts.push(t('addProject.portN', { port: detected.appPort }))
     return parts.join(', ')
   })
+  const serverHost = $derived(servers.find((s) => s.id === serverId)?.host ?? '')
+  const domainHint = $derived(
+    !domain.trim() ? t('project.noDomainHint')
+      : /^[\d.]+$|:/.test(serverHost) ? t('project.domainHintIp', { domain: domain.trim(), ip: serverHost })
+      : t('project.domainHint'),
+  )
   const portBad = $derived(!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)
   const canReview = $derived(name.trim() && !portBad && (dockerfileMode === 'existing' || framework))
   const sourceOptions = [
@@ -228,12 +274,9 @@
     <div class="section">
       <Segmented label={t('addProject.sourceLabel')} bind:value={kind} options={sourceOptions} />
       {#if kind === 'local'}
-        <button class="drop" onclick={pick} disabled={busy}>
-          <span class="tile">{#if busy}<span class="spin"></span>{:else}<Icon name="folder" size={20} />{/if}</span>
-          <strong>{t('addProject.chooseFolder')}</strong>
-          <span class="muted small">{t('addProject.chooseFolderText')}</span>
-        </button>
-        {#if fieldError(err, 'localPath')}<p class="field-error"><Icon name="alert" size={14} />{fieldError(err, 'localPath')}</p>{/if}
+        <Field label={t('addProject.folder')} hint={t('addProject.chooseFolderText')} id="folder">
+          <FolderInput id="folder" {busy} error={fieldError(err, 'localPath')} onpick={pick} />
+        </Field>
       {:else if kind === 'image'}
         <Field label={t('addProject.imageRef')} hint={t('addProject.imageHint')} id="image"
           error={(imageTouched && image ? issueMsg('image', imageIssue) : '') || fieldError(err, 'image')}>
@@ -249,6 +292,7 @@
         <Field label={t('addProject.gitUrl')} hint={t('addProject.gitUrlHint')} id="git-url"
           error={urlHasSecret ? t('invalid.credentialsInUrl', { field: t('field.gitUrl') }) : fieldError(err, 'gitUrl')}>
           <input id="git-url" class="input mono" bind:value={gitUrl} placeholder="https://github.com/team/app.git" spellcheck="false" autocomplete="off"
+            onblur={tidyUrl} onpaste={() => setTimeout(tidyUrl)} onkeydown={(e) => e.key === 'Enter' && (tidyUrl(), inspect())}
             aria-invalid={urlHasSecret || onField(err, 'gitUrl')} />
         </Field>
         <div class="grid-2">
@@ -264,7 +308,10 @@
                 {#each branches as b (b)}<option value={b}>{b}</option>{/each}
               </select>
             {:else}
-              <button class="btn" onclick={listBranches} disabled={!gitUrl || busy}>{t('addProject.loadBranches')}</button>
+              <div class="row">
+                <input id="git-branch" class="input mono" bind:value={branch} placeholder={t('addProject.defaultBranch')} spellcheck="false" autocomplete="off" />
+                <button class="btn icon" onclick={listBranches} disabled={!gitUrl || busy} title={t('addProject.loadBranches')} aria-label={t('addProject.loadBranches')}><Icon name="refresh" size={15} /></button>
+              </div>
             {/if}
           </Field>
         </div>
@@ -347,7 +394,18 @@
         </div>
       {/if}
       {#if ins?.existing}
-        <div class="note"><Icon name="info" size={16} /><span>{t('addProject.existingConfig')}</span></div>
+        {@const ex = ins.existing}
+        {@const envN = Object.keys(ex.envClear ?? {}).length}
+        {@const secN = (ex.secretKeys ?? []).length}
+        {@const missing = (ex.secretKeys ?? []).filter((k) => !(ex.found ?? []).includes(k))}
+        <div class="kamal">
+          <label class="check"><input type="checkbox" bind:checked={importKamal} /><span><strong>{t('addProject.useKamal')}</strong></span></label>
+          {#if importKamal}
+            <p class="small muted">{t('addProject.useKamalText', { env: envN, secrets: secN })}</p>
+            {#if missing.length}<p class="small warn-text">{t('addProject.useKamalMissing', { names: missing.join(', ') })}</p>{/if}
+          {/if}
+          <p class="small muted">{t('addProject.existingConfig')}</p>
+        </div>
       {/if}
       <div class="row foot">
         <button class="btn" onclick={() => (step = 'source')}>{t('common.back')}</button>
@@ -368,7 +426,7 @@
           </select>
         </Field>
       {/if}
-      <Field label={t('project.domain')} hint={domain ? t('project.domainHint') : t('project.noDomainHint')} id="domain" error={fieldError(err, 'domain')}>
+      <Field label={t('project.domain')} hint={domainHint} id="domain" error={fieldError(err, 'domain')}>
         <input id="domain" class="input mono" bind:value={domain} placeholder="app.example.com" spellcheck="false" autocomplete="off" aria-invalid={onField(err, 'domain')} />
       </Field>
       {#if err && !onField(err, 'domain')}<ErrorCard error={err} />{/if}
@@ -385,9 +443,6 @@
 
 <style>
   .narrow { max-width: 760px; }
-  .drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 24px; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sm); cursor: pointer; color: var(--ink); transition: border-color 140ms, box-shadow 140ms; }
-  .drop:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
-  .tile { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; border-radius: 12px; background: var(--sunken); color: var(--ink-2); }
   .trust { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); }
   .fp { padding: 10px 12px; border-radius: var(--r); background: var(--sunken); font-size: 12.5px; word-break: break-all; }
   .detected { display: flex; gap: 10px; align-items: center; padding: 14px 16px; border-radius: var(--r-lg); background: var(--ok-soft); font-weight: 500; }
@@ -395,4 +450,7 @@
   .disclose { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font-weight: 500; cursor: pointer; }
   .disclose:hover { color: var(--ink); }
   .foot { margin-top: 10px; }
+  .kamal { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: var(--r-lg); border: 1px solid var(--line); }
+  .warn-text { color: var(--warn); }
+  .btn.icon { width: 38px; padding: 0; justify-content: center; flex: none; }
 </style>

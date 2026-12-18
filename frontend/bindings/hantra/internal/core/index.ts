@@ -7,6 +7,7 @@ export type {
     DeployOptions,
     DotenvEntry,
     Env,
+    EnvFile,
     EnvInput,
     EnvVar,
     FinishedEvent,

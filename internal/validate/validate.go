@@ -490,7 +490,7 @@ func Passphrase(field, s string) error {
 // and not something as broad as / or the home folder. It returns the clean
 // absolute path.
 func ProjectDir(field, p string) (string, error) {
-	p = strings.TrimSpace(p)
+	p = ExpandHome(p)
 	if p == "" {
 		return "", Fail(field, Required)
 	}
@@ -560,7 +560,7 @@ func windowsSystemDirs() []string {
 // File checks a file chosen in a dialog: exists, is a regular file, and is
 // no larger than max bytes.
 func File(field, p string, max int64) (string, error) {
-	p = strings.TrimSpace(p)
+	p = ExpandHome(p)
 	if p == "" {
 		return "", Fail(field, Required)
 	}
@@ -644,4 +644,18 @@ func ImageRef(field, s string) (string, error) {
 		return "", Fail(field, TooLong, "max", "255")
 	}
 	return s, nil
+}
+
+// ExpandHome trims p and turns a leading "~" into the user's home folder,
+// the way a shell would, so a typed "~/.ssh/id_rsa" works.
+func ExpandHome(p string) string {
+	p = strings.TrimSpace(p)
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p
+	}
+	return filepath.Join(home, p[1:])
 }

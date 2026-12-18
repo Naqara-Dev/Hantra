@@ -61,20 +61,3 @@ func TestLocalKeys(t *testing.T) {
 		t.Errorf("missing dir gave %d keys", n)
 	}
 }
-
-func TestExpandHome(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip(err)
-	}
-	if got := ExpandHome(" ~/.ssh/id_rsa "); got != filepath.Join(home, ".ssh", "id_rsa") {
-		t.Errorf("got %q", got)
-	}
-	if got := ExpandHome("~other/x"); got != "~other/x" {
-		t.Errorf("got %q", got)
-	}
-	abs := filepath.Join(home, "k")
-	if got := ExpandHome(abs); got != abs {
-		t.Errorf("got %q", got)
-	}
-}

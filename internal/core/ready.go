@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,7 +47,7 @@ type Readiness struct {
 }
 
 // Order of the checklist in the UI.
-var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "appKey", "server", "serverDocker", "service", "ports", "disk", "proxy", "dns"}
+var readyKeys = []string{"laptopDocker", "kamalImage", "vault", "source", "files", "appKey", "secrets", "server", "serverDocker", "service", "ports", "disk", "proxy", "dns"}
 
 func codeOf(err error) (apperr.Code, map[string]string) {
 	var ae *apperr.Error
@@ -130,6 +131,28 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 	// Frameworks that refuse to boot without a key of their own.
 	if ch := appKeyCheck(p.Framework, t); ch != nil {
 		set(ch.Key, ch.State, apperr.Code(ch.Code), ch.Note, ch.Fix, ch.Params)
+	}
+
+	// Secrets named in the config but never given a value, for example
+	// ones imported from a Kamal setup that reads a password manager.
+	if len(t.SecretKeys) > 0 {
+		stored := map[string]bool{}
+		if items, err := c.Vault.List("target:" + t.ID); err == nil {
+			for _, it := range items {
+				stored[it.Name] = true
+			}
+		}
+		var missing []string
+		for _, k := range t.SecretKeys {
+			if !stored[k] {
+				missing = append(missing, k)
+			}
+		}
+		if len(missing) > 0 {
+			set("secrets", CheckFail, "", "missing", "openEnv", map[string]string{"names": strings.Join(missing, ", "), "n": strconv.Itoa(len(missing))})
+		} else {
+			set("secrets", CheckOK, "", "", "", map[string]string{"n": strconv.Itoa(len(t.SecretKeys))})
+		}
 	}
 
 	// Vault.
@@ -256,8 +279,8 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 	out := &Readiness{Ready: true, CheckedAt: sysx.NowMs()}
 	for _, k := range readyKeys {
 		ch := checks[k]
-		if ch == nil && k == "appKey" {
-			continue // only shown for frameworks that need one
+		if ch == nil && (k == "appKey" || k == "secrets") {
+			continue // only shown when they apply
 		}
 		if ch == nil {
 			ch = &ReadyCheck{Key: k, State: CheckSkip}

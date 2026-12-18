@@ -402,7 +402,7 @@ func readKey(path, data string) ([]byte, error) {
 		}
 		return []byte(data), nil
 	}
-	p, err := validate.File("keyPath", sshx.ExpandHome(path), 64*1024)
+	p, err := validate.File("keyPath", path, 64*1024)
 	if err != nil {
 		return nil, err
 	}

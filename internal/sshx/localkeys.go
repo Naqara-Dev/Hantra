@@ -111,17 +111,3 @@ func keyType(pub ssh.PublicKey) string {
 		return strings.ToUpper(t)
 	}
 }
-
-// ExpandHome turns a leading "~" into the user's home folder, the way a
-// shell would, so a typed "~/.ssh/id_rsa" works.
-func ExpandHome(p string) string {
-	p = strings.TrimSpace(p)
-	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
-		return p
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return p
-	}
-	return filepath.Join(home, p[1:])
-}

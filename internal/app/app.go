@@ -15,6 +15,7 @@ import (
 	"hantra/internal/core"
 	"hantra/internal/dockerx"
 	"hantra/internal/events"
+	"hantra/internal/folders"
 	"hantra/internal/portal"
 	"hantra/internal/sshx"
 	"hantra/internal/store"
@@ -179,6 +180,12 @@ func (s *System) LocalKeys() []sshx.LocalKey {
 	return sshx.LocalKeys(filepath.Join(home, ".ssh"))
 }
 
+// CompleteFolder lists the folders matching a path as it is typed.
+func (s *System) CompleteFolder(input string) []folders.Dir { return folders.Complete(input) }
+
+// SuggestFolders lists project folders found in the usual places.
+func (s *System) SuggestFolders() []folders.Dir { return folders.Suggest(8) }
+
 // Vault
 
 type Vault struct{ c *core.Core }
@@ -259,6 +266,11 @@ func (p *Projects) RevealSecret(targetID, key string) (string, error) {
 }
 func (p *Projects) ParseDotenv(path string) ([]core.DotenvEntry, error) {
 	return p.c.ParseDotenvFile(path)
+}
+
+// EnvFiles lists the .env files in a local project's folder.
+func (p *Projects) EnvFiles(targetID string) ([]core.EnvFile, error) {
+	return p.c.EnvFiles(targetID)
 }
 
 // ParseDotenvText reads .env text pasted or uploaded in a browser.

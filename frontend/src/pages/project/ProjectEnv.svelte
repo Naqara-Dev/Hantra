@@ -1,7 +1,7 @@
 <script lang="ts">
   import { isPortal, chooseFile } from '../../lib/portal.svelte'
   import { onMount } from 'svelte'
-  import { Projects, System, toAppError, type AppError } from '../../lib/api'
+  import { Projects, System, toAppError, type AppError, type EnvFile, type DotenvEntry } from '../../lib/api'
   import { t, tk } from '../../lib/i18n.svelte'
   import { toasts } from '../../lib/stores/toasts.svelte'
   import { parseDotenv, parseJSON, toDotenv, toJSON, validateRows, type EnvIssue, type EnvRow } from '../../lib/envtext'
@@ -61,7 +61,17 @@
     }
   }
 
-  onMount(load)
+  // .env files in a local project's folder, offered while the list is empty.
+  let envFiles = $state<EnvFile[]>([])
+  onMount(async () => {
+    await load()
+    if (isPortal) return
+    try {
+      envFiles = ((await Projects.EnvFiles(targetId)) ?? []).filter(Boolean) as EnvFile[]
+    } catch {
+      envFiles = []
+    }
+  })
 
   function switchMode(next: string) {
     const to = next as Mode
@@ -94,17 +104,17 @@
     }
   }
 
-  async function importFile() {
+  async function importFile(path = '') {
     try {
-      let entries
+      let entries: DotenvEntry[]
       if (isPortal) {
         const f = await chooseFile(1 << 20)
         if (!f) return
-        entries = (await Projects.ParseDotenvText(f.text)) ?? []
+        entries = ((await Projects.ParseDotenvText(f.text)) ?? []) as DotenvEntry[]
       } else {
-        const path = await System.PickFile(t('env.importFile'))
+        path ||= (await System.PickFile(t('env.importFile'))) ?? ''
         if (!path) return
-        entries = (await Projects.ParseDotenv(path)) ?? []
+        entries = ((await Projects.ParseDotenv(path)) ?? []) as DotenvEntry[]
       }
       if (mode !== 'table' && current) rows = current
       for (const e of entries) {
@@ -146,8 +156,17 @@
     {#if mode === 'table'}
       <button class="btn sm" onclick={() => editor?.add(true)}><Icon name="vault" size={13} />{t('env.addSecret')}</button>
     {/if}
-    <button class="btn sm" onclick={importFile}><Icon name="upload" size={13} />{t('env.importFile')}</button>
+    <button class="btn sm" onclick={() => importFile()}><Icon name="upload" size={13} />{t('env.importFile')}</button>
   </div>
+
+  {#if !loading && envFiles.length && !(current ?? rows).some((r) => r.key)}
+    <div class="found">
+      <span class="small muted">{t('env.foundFiles')}</span>
+      {#each envFiles.slice(0, 4) as f (f.path)}
+        <button class="btn sm" onclick={() => importFile(f.path)}><Icon name="file" size={13} /><span class="mono">{f.name}</span><span class="muted">{t('env.keysN', { n: f.keys })}</span></button>
+      {/each}
+    </div>
+  {/if}
 
   {#if loading}
     <div class="skeleton" aria-hidden="true">
@@ -183,6 +202,7 @@
   .legend > span { display: inline-flex; align-items: center; gap: 5px; cursor: help; }
   .legend .sec :global(svg) { color: color-mix(in srgb, var(--signal-line) 85%, var(--ink)); }
   .toolbar { display: flex; align-items: center; gap: 8px; }
+  .found { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: var(--r-lg); background: var(--sunken); }
   .code { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; transition: border-color 140ms, box-shadow 140ms; }
   .code:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent); }
   .code.invalid { border-color: var(--bad); }

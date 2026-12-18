@@ -29,8 +29,9 @@ func TestReadinessWithoutServer(t *testing.T) {
 	if r.Ready {
 		t.Fatal("no server must not be ready")
 	}
-	// appKey only appears for frameworks that need one.
-	if len(r.Checks) != len(readyKeys)-1 {
+	// appKey only appears for frameworks that need one, secrets only when
+	// the project has some.
+	if len(r.Checks) != len(readyKeys)-2 {
 		t.Fatalf("want every check listed, got %d", len(r.Checks))
 	}
 	if s := checkOf(r, "server"); s.State != CheckFail || s.Code != string(apperr.ServerNotReady) || s.Fix != "openConfig" {

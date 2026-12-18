@@ -15,6 +15,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as core$0 from "../core/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as folders$0 from "../folders/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as portal$0 from "../portal/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -47,6 +50,13 @@ export function CancelPull(): $CancellablePromise<void> {
  */
 export function CheckUpdate(): $CancellablePromise<core$0.UpdateStatus> {
     return $Call.ByID(2956037917);
+}
+
+/**
+ * CompleteFolder lists the folders matching a path as it is typed.
+ */
+export function CompleteFolder(input: string): $CancellablePromise<folders$0.Dir[] | null> {
+    return $Call.ByID(4148171327, input);
 }
 
 /**
@@ -122,6 +132,13 @@ export function Settings(): $CancellablePromise<core$0.Settings> {
 
 export function Status(): $CancellablePromise<core$0.SystemStatus> {
     return $Call.ByID(4145767934);
+}
+
+/**
+ * SuggestFolders lists project folders found in the usual places.
+ */
+export function SuggestFolders(): $CancellablePromise<folders$0.Dir[] | null> {
+    return $Call.ByID(1566126071);
 }
 
 /**
