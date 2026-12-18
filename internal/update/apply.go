@@ -50,8 +50,7 @@ func Apply(ctx context.Context, p Plan, file string) (func() error, error) {
 
 func startAfterExit(script, target string) error {
 	cmd := exec.Command("/bin/sh", "-c", script, "sh", strconv.Itoa(os.Getpid()), target)
-	detach(cmd)
-	return cmd.Start()
+	return startDetached(cmd)
 }
 
 func runWindowsSetup(setup, exe string) error {
@@ -60,8 +59,7 @@ func runWindowsSetup(setup, exe string) error {
 		"Start-Process -Wait -FilePath %s -ArgumentList '/S'; Start-Process -FilePath %s",
 		os.Getpid(), q(setup), q(exe))
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
-	detach(cmd)
-	return cmd.Start()
+	return startDetached(cmd)
 }
 
 // replaceMacApp copies Hantra.app out of the disk image next to the

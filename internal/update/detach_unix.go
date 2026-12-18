@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-// detach lets the child outlive Hantra.
-func detach(cmd *exec.Cmd) {
+// startDetached starts the child in its own session so it outlives Hantra.
+func startDetached(cmd *exec.Cmd) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd.Start()
 }
