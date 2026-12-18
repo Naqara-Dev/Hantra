@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { Projects, Servers, System, toAppError, type AppError, type ProjectView, type ServerView, type GitCredential } from '../../lib/api'
+  import { Projects, Servers, toAppError, type AppError, type ProjectView, type ServerView, type GitCredential } from '../../lib/api'
   import { t, tk } from '../../lib/i18n.svelte'
   import { toasts } from '../../lib/stores/toasts.svelte'
   import Field from '../../lib/components/Field.svelte'
+  import Dialog from '../../lib/components/Dialog.svelte'
+  import FolderInput from '../../lib/components/FolderInput.svelte'
   import ErrorCard from '../../lib/components/ErrorCard.svelte'
   import Icon from '../../lib/components/Icon.svelte'
   import Segmented from '../../lib/components/Segmented.svelte'
@@ -98,9 +100,10 @@
       : t('project.domainHint'),
   )
 
-  async function changeFolder() {
-    const path = await System.PickFolder(t('addProject.pickFolder'))
-    if (path) form.localPath = path
+  let folderOpen = $state(false)
+  function changeFolder(path: string) {
+    form.localPath = path
+    folderOpen = false
   }
 
   async function del() {
@@ -141,7 +144,7 @@
     </Field>
   {:else if project.sourceType === 'local'}
     <Field label={t('project.folder')} hint={isPortal ? t('portal.changeOnHost') : ''} id="c-folder" error={fieldError(err, 'localPath')}>
-      <div class="row"><code class="path selectable">{form.localPath}</code>{#if !isPortal}<button class="btn sm" onclick={changeFolder}>{t('common.change')}</button>{/if}</div>
+      <div class="row"><code class="path selectable">{form.localPath}</code>{#if !isPortal}<button class="btn sm" onclick={() => (folderOpen = true)}>{t('common.change')}</button>{/if}</div>
     </Field>
   {:else}
     <div class="grid-2">
@@ -225,6 +228,12 @@
 <ConfirmDialog bind:open={confirmDelete} title={t('project.deleteConfirmTitle', { name: project.name })} confirmLabel={t('project.delete')} danger requireText={project.name} onconfirm={del}>
   <p>{t('project.deleteConfirmText')}</p>
 </ConfirmDialog>
+
+{#if !isPortal}
+  <Dialog bind:open={folderOpen} title={t('addProject.folder')}>
+    {#if folderOpen}<FolderInput id="c-folder" onpick={changeFolder} />{/if}
+  </Dialog>
+{/if}
 
 <style>
   .disclose { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font-weight: 500; cursor: pointer; }
