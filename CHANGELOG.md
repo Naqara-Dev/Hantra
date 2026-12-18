@@ -2,6 +2,18 @@
 
 What changed in each release of Hantra. The newest is on top.
 
+## 0.1.4 (2026-12-18)
+
+### After a deploy
+- Hantra opens the site's address the way a visitor would. If it doesn't open, the deploy panel says why and what to change: a redirect loop from Cloudflare's Flexible mode, a missing certificate, Cloudflare unable to reach the server, or an error from the app.
+- The readiness list runs the same check once the app is live. Before the first deploy of a domain behind Cloudflare, it reminds you to use Full (strict) and leave Always Use HTTPS off.
+- Open site, and every other link to a website, now opens in your browser. In the desktop app these links did nothing.
+
+### Behind the server's web server
+- For a domain behind Cloudflare, the block for nginx or Apache takes the visitor's HTTPS and IP from Cloudflare, so it works with Flexible and with Full (strict).
+- The block comes with the command that tests the config before reloading, so a mistake never takes your other sites down. The Apache block names the modules it needs.
+- If the port you pick is taken, Hantra fills in the next free one.
+
 ## 0.1.3 (2026-12-18)
 
 ### Servers that already run other things
