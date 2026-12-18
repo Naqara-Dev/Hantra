@@ -47,8 +47,31 @@ Hantra tidak pernah mengubah web server kamu.
 Pengaturan ini hanya bisa diubah selama kamal-proxy belum berjalan di server,
 karena memindahkannya akan memutus app di belakangnya.
 
+Kalau port-nya sudah terpakai, Hantra memberi tahu dan mengisikan port kosong
+berikutnya. Blok config datang bersama perintah yang mengecek config web server
+sebelum reload (`sudo nginx -t && sudo systemctl reload nginx`), jadi salah
+ketik tidak akan mematikan situs lain.
+
+### Domain lewat Cloudflare
+
 Domain yang lewat proxy Cloudflare mengarah ke Cloudflare, bukan ke server.
-Hantra menerimanya dan mengingatkan kamu supaya Cloudflare diarahkan ke server.
+Hantra menerimanya. Yang penting adalah mode SSL/TLS di Cloudflare:
+
+- **HTTPS diurus Hantra** (bawaan): pakai mode **Full (strict)** dan biarkan
+  **Always Use HTTPS** mati. Dengan Flexible, Cloudflare menghubungi server
+  lewat HTTP biasa, kamal-proxy membelokkannya ke HTTPS, dan situs berputar
+  terus (redirect loop). Always Use HTTPS membuat kamal-proxy tidak bisa
+  mengambil sertifikat.
+- **Di belakang web server yang sudah ada**: blok dari Hantra membaca status
+  HTTPS dan IP pengunjung dari Cloudflare, jadi jalan dengan Flexible maupun
+  Full (strict).
+
+Mode SSL berlaku untuk seluruh domain di Cloudflare. Kalau ada situs lain di
+domain yang sama, cek dulu sebelum mengubahnya.
+
+Setiap selesai deploy, Hantra membuka alamat situs seperti pengunjung. Kalau
+tidak bisa dibuka (redirect loop, error Cloudflare, sertifikat belum ada), panel
+deploy menjelaskan sebabnya dan apa yang perlu diubah.
 
 Kalau app yang dipindah memakai database yang dijalankan Docker Compose,
 database itu ada di jaringan Compose yang tidak terlihat oleh app dari Kamal.

@@ -47,8 +47,30 @@ Hantra never edits your web server.
 The setting can only change while kamal-proxy isn't running on the server yet,
 since moving it would cut off the apps behind it.
 
+If the port is taken, Hantra says so and fills in the next free one. The block
+comes with the command that checks your web server's config before reloading
+it (`sudo nginx -t && sudo systemctl reload nginx`), so a typo never takes the
+other sites down.
+
+### Domains behind Cloudflare
+
 A domain behind Cloudflare's proxy resolves to Cloudflare, not the server.
-Hantra accepts that and reminds you to point Cloudflare at the server.
+Hantra accepts that. What matters is Cloudflare's SSL/TLS mode:
+
+- **Hantra handles HTTPS** (the default): set the mode to **Full (strict)** and
+  leave **Always Use HTTPS** off. With Flexible, Cloudflare talks to the server
+  over plain HTTP, kamal-proxy sends it back to HTTPS, and the site redirects in
+  a loop. Always Use HTTPS stops kamal-proxy from getting its certificate.
+- **Behind the server's web server**: the block Hantra gives you reads the
+  visitor's HTTPS and IP from Cloudflare, so it works with Flexible and with
+  Full (strict).
+
+The SSL mode applies to the whole domain in Cloudflare. If other sites share the
+domain, check them before changing it.
+
+After every deploy Hantra opens the site's address the way a visitor would. When
+it doesn't open (a redirect loop, a Cloudflare error, a missing certificate),
+the deploy panel says why and what to change.
 
 If the app you move over talks to a database started by Docker Compose, that
 database sits on the Compose network, which the app deployed by Kamal can't
