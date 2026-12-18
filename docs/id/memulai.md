@@ -6,14 +6,28 @@
    untuk server itu. Konfirmasi sidik jari server, lalu ketik password root
    sekali supaya Hantra bisa memasang kuncinya. Password tidak pernah disimpan.
    Kalau mau, tempel saja perintah satu baris ke konsol web provider.
-3. **Tambah proyek.** Pilih folder atau repo git. Hantra mendeteksi framework
-   dan port. Pilih server dan, kalau ada, domain.
+3. **Tambah proyek.** Ketik path foldernya, pilih salah satu proyek yang
+   ditemukan Hantra di komputermu, atau tempel URL git (link dari browser juga
+   bisa). Hantra mendeteksi framework dan port. Pilih server dan, kalau ada,
+   domain.
 4. **Arahkan domain.** Buat record A untuk domain dengan nilai IP server.
    Hantra mengeceknya sebelum deploy pertama.
-5. **Isi env dan rahasia** di tab Env & rahasia milik proyek. Tandai yang sensitif sebagai
+5. **Isi env dan rahasia** di tab Env & rahasia milik proyek, atau impor file
+   `.env` yang ditemukan Hantra di folder proyek. Tandai yang sensitif sebagai
    rahasia: nilainya masuk ke vault terenkripsi dan tidak pernah muncul di log.
 6. **Deploy.** Deploy pertama menyiapkan server dan butuh beberapa menit.
    Deploy berikutnya hanya mengirim bagian yang berubah.
+
+## Sudah pakai Kamal?
+
+Kalau proyekmu sudah punya `config/deploy.yml` sendiri, Hantra menawarkan untuk
+memakainya: env, nama rahasia, nama app, domain, dan port. Nilai rahasia
+diambil dari `.kamal/secrets` kalau bisa dibaca tanpa menjalankan perintah apa
+pun: nilai biasa, `$NAMA` dari file `.env` proyek, atau `$(cat file)` untuk file
+di dalam proyek, misalnya `config/master.key`. Nilai yang diambil lewat perintah
+password manager dibiarkan kosong untuk kamu isi, dan cek kesiapan akan
+menyebutkannya. Nama app tetap sama, jadi Hantra bisa melanjutkan app yang
+sudah dijalankan Kamal setelah kamu konfirmasi di deploy pertama.
 
 ## Kalau ada masalah
 

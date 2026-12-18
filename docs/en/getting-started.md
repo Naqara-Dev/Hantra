@@ -7,15 +7,28 @@
    it. Confirm the server's fingerprint, then type the root password once so
    Hantra can install the key. The password is never stored. If you prefer,
    paste the one line command into your provider's web console instead.
-3. **Add a project.** Choose a folder or a git repository. Hantra detects the
-   framework and port. Pick the server and, optionally, a domain.
+3. **Add a project.** Type the folder's path, pick one of the projects Hantra
+   finds on your computer, or paste a git URL (a browser link works too).
+   Hantra detects the framework and port. Pick the server and, optionally, a
+   domain.
 4. **Point your domain.** Create an A record for the domain with the server IP
    as its value. Hantra checks this before the first deploy.
-5. **Add env and secrets** in the project's Env and secrets tab. Mark anything
-   sensitive as a secret: it goes into the encrypted vault and never shows up
-   in logs.
+5. **Add env and secrets** in the project's Env and secrets tab, or import the
+   `.env` file Hantra finds in the project folder. Mark anything sensitive as a
+   secret: it goes into the encrypted vault and never shows up in logs.
 6. **Deploy.** The first deploy prepares the server and takes a few minutes.
    Later deploys only send what changed.
+
+## Already using Kamal?
+
+If the project has its own `config/deploy.yml`, Hantra offers to bring it in:
+env vars, secret names, the app name, domain and port. Secret values come from
+`.kamal/secrets` when Hantra can read them without running anything: a plain
+value, `$NAME` from the project's `.env` files, or `$(cat file)` for a file
+inside the project, such as `config/master.key`. Values fetched by a password
+manager command are left for you to fill in, and the readiness check lists
+them. Keeping the app name lets Hantra take over the app Kamal already runs,
+after you confirm it on the first deploy.
 
 ## When something goes wrong
 
