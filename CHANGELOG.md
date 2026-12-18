@@ -2,7 +2,7 @@
 
 What changed in each release of Hantra. The newest is on top.
 
-## Unreleased
+## 0.1.3 (2026-12-18)
 
 ### Servers that already run other things
 - The server page lists what else runs there: Docker Compose projects, Kamal apps, other containers, and the web server with its domains. Hantra only reads them.
