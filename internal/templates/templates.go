@@ -191,7 +191,12 @@ type DeployData struct {
 	SecretKeys []string
 	// RegistryPort of the local Kamal registry; 0 means DefaultRegistryPort.
 	RegistryPort int
+	// ProxyPort > 0 runs kamal-proxy on 127.0.0.1 behind another web server.
+	ProxyPort int
 }
+
+// ProxyHTTPSPort is kamal-proxy's second port in shared mode.
+func (d DeployData) ProxyHTTPSPort() int { return d.ProxyPort + 1 }
 
 // DefaultRegistryPort is where Kamal's local registry listens unless an
 // existing one on this computer already uses another port.

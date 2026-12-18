@@ -145,8 +145,9 @@
           tab = 'env'
           return
         case 'openServer':
+        case 'shareProxy':
           readyOpen = false
-          router.go({ name: 'server', id: c.params?.serverId || target!.serverId })
+          router.go({ name: 'server', id: c.params?.serverId || target!.serverId, section: c.key === 'ports' ? 'traffic' : undefined })
           return
         case 'prune':
           readyOpen = false

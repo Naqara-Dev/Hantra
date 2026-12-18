@@ -14,6 +14,7 @@
   import * as v from '../../lib/validate'
   import { stacks, stackGroups, usesPM } from '../../lib/stacks'
   import { isPortal } from '../../lib/portal.svelte'
+  import WebServerBlock from '../../lib/components/WebServerBlock.svelte'
 
   let { project, onsaved, onoperate, ondeleted }: {
     project: ProjectView
@@ -94,6 +95,8 @@
   const serverLocked = $derived(isPortal && !!(project.target?.serverId || project.target?.secretKeys?.length))
 
   const serverHost = $derived(servers.find((s) => s.id === form.serverId)?.host ?? '')
+  // Behind the server's own web server, HTTPS is that server's job.
+  const shared = $derived(!!servers.find((s) => s.id === form.serverId)?.proxyPort)
   const domainHint = $derived(
     !form.domain.trim() ? t('project.noDomainHint')
       : /^[\d.]+$|:/.test(serverHost) ? t('project.domainHintIp', { domain: form.domain.trim(), ip: serverHost })
@@ -134,8 +137,13 @@
       <input id="c-port" class="input tnum" type="number" min="1" max="65535" step="1" bind:value={form.appPort} aria-invalid={!!msg('appPort')} />
     </Field>
   </div>
-  {#if form.domain}
+  {#if form.domain && shared}
+    <p class="small muted">{t('webBlock.https')}</p>
+  {:else if form.domain}
     <label class="check"><input type="checkbox" bind:checked={form.ssl} />{t('project.ssl')}</label>
+  {/if}
+  {#if shared && project.target?.domain && project.target.serverId === form.serverId}
+    <WebServerBlock targetId={project.target.id} domain={project.target.domain} />
   {/if}
 
   {#if isImage}

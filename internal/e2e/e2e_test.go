@@ -829,7 +829,7 @@ func secondServer(t *testing.T, h *harness) {
 	dir := filepath.Join(h.dir, "on-second")
 	writeFiles(t, dir, map[string]string{"index.html": "x"})
 	pv := createFolderProject(t, h, srv, "Second Server App", dir, "", 0, "generated")
-	if c := readiness(h, pv.Target.ID)["ports"]; c.State != core.CheckFail || c.Code != string(apperr.PortInUse) {
+	if c := readiness(h, pv.Target.ID)["ports"]; c.State != core.CheckFail || c.Code != string(apperr.PortInUse) || c.Note != "container" || c.Params["name"] != "old-nginx" {
 		t.Fatalf("ports check with nginx on 80: %+v", c)
 	}
 

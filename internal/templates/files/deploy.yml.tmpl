@@ -16,6 +16,15 @@ proxy:
   app_port: {{.AppPort}}
   healthcheck:
     path: {{q .HealthPath}}
+{{- if .ProxyPort}}
+  # The server's own web server keeps ports 80 and 443 and forwards to
+  # kamal-proxy here, on this computer only.
+  run:
+    http_port: {{.ProxyPort}}
+    https_port: {{.ProxyHTTPSPort}}
+    bind_ips:
+      - 127.0.0.1
+{{- end}}
 
 registry:
   server: localhost:{{.RegistryPort}}

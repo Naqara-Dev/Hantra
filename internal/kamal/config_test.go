@@ -4,7 +4,10 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"hantra/internal/apperr"
 )
@@ -197,5 +200,28 @@ func TestIsolated(t *testing.T) {
 	}
 	if got := string(Isolated([]byte("service: a"), "/h")); got != "service: a\n\nhooks_path: /h/hooks\nsecrets_path: /h/secrets\n" {
 		t.Fatalf("no trailing newline: %q", got)
+	}
+}
+
+func TestSharedProxyConfig(t *testing.T) {
+	files, err := Render(Input{Service: "shop", Host: "203.0.113.10", Domain: "shop.example.com", SSL: true, AppPort: 3000,
+		HealthPath: "/up", Arch: "amd64", SSHUser: "root", SSHPort: 22, Framework: "static", ProxyPort: 8080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deploy string
+	for _, f := range files {
+		if f.Path == PathDeploy {
+			deploy = string(f.Content)
+		}
+	}
+	for _, want := range []string{"ssl: false", "run:\n    http_port: 8080\n    https_port: 8081\n    bind_ips:\n      - 127.0.0.1"} {
+		if !strings.Contains(deploy, want) {
+			t.Errorf("missing %q in:\n%s", want, deploy)
+		}
+	}
+	var raw map[string]any
+	if err := yaml.Unmarshal([]byte(deploy), &raw); err != nil {
+		t.Fatalf("invalid yaml: %v", err)
 	}
 }

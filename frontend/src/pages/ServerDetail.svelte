@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Servers, Deploys, toAppError, type AppError, type Server, type ServerApp, type HostKeyInfo } from '../lib/api'
+  import { Servers, Deploys, toAppError, type AppError, type Server, type ServerApp, type HostKeyInfo, type Workload } from '../lib/api'
   import { router } from '../lib/stores/router.svelte'
   import { runs } from '../lib/stores/runs.svelte'
   import { toasts } from '../lib/stores/toasts.svelte'
-  import { t, fmtRelative } from '../lib/i18n.svelte'
+  import { t, tk, fmtRelative } from '../lib/i18n.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import Avatar from '../lib/components/Avatar.svelte'
   import ServerFacts from '../lib/components/ServerFacts.svelte'
@@ -14,8 +14,9 @@
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
   import Field from '../lib/components/Field.svelte'
   import SecretInput from '../lib/components/SecretInput.svelte'
+  import Segmented from '../lib/components/Segmented.svelte'
 
-  let { id }: { id: string } = $props()
+  let { id, section }: { id: string; section?: 'traffic' } = $props()
 
   let server = $state<Server | null>(null)
   let apps = $state<ServerApp[]>([])
@@ -31,13 +32,66 @@
   let command = $state('')
   let scanned = $state<HostKeyInfo | null>(null)
   let busy = $state(false)
+  // What else runs there, read over SSH; null while loading.
+  let others = $state<Workload[] | null>(null)
+  let othersErr = $state(false)
+  let trafficOpen = $state(false)
+  let mode = $state('direct')
+  let sharedPort = $state(8080)
+  let trafficErr = $state<AppError | null>(null)
 
   async function load() {
     server = await Servers.Get(id)
     apps = (await Servers.Apps(id)) ?? []
     command = (await Servers.InstallCommand(id)) ?? ''
+    loadOthers()
   }
-  onMount(load)
+  onMount(async () => {
+    await load()
+    if (section === 'traffic') openTraffic()
+  })
+
+  async function loadOthers() {
+    if (!server?.keyInstalled || !server.hostFingerprint) {
+      others = []
+      return
+    }
+    othersErr = false
+    try {
+      others = ((await Servers.Workloads(id)) ?? []).filter(Boolean) as Workload[]
+    } catch {
+      othersErr = true
+      others = []
+    }
+  }
+
+  function openTraffic() {
+    if (!server) return
+    mode = server.proxyPort ? 'shared' : 'direct'
+    sharedPort = server.proxyPort || 8080
+    trafficErr = null
+    trafficOpen = true
+  }
+
+  async function saveTraffic() {
+    busy = true
+    trafficErr = null
+    try {
+      server = await Servers.SetProxyPort(id, mode === 'shared' ? Number(sharedPort) : 0)
+      trafficOpen = false
+      toasts.push(t('server.trafficSaved'))
+    } catch (e) {
+      trafficErr = toAppError(e)
+    } finally {
+      busy = false
+    }
+  }
+
+  function status(w: Workload): string {
+    if (w.running === 0) return t('server.stopped')
+    if (w.running === w.total || w.total <= 1) return t('server.allRunning')
+    return t('server.running', { running: w.running, total: w.total })
+  }
 
   async function test() {
     testing = true
@@ -205,6 +259,42 @@
       {/if}
     </div>
 
+    {#if others === null}
+      <div class="section" aria-busy="true">
+        <div class="section-head"><h2>{t('server.others')}</h2></div>
+        <div class="list">{#each [0, 1] as i (i)}<div class="other"><span class="sk" style="width: {30 - i * 8}%; height: 10px"></span></div>{/each}</div>
+      </div>
+    {:else if others.length || othersErr}
+      <div class="section">
+        <div class="section-head"><h2>{t('server.others')}</h2><p>{t('server.othersHint')}</p></div>
+        {#if othersErr}
+          <p class="muted small">{t('server.othersError')}</p>
+        {:else}
+          <div class="list">
+            {#each others as w (w.kind + w.name)}
+              <div class="other">
+                <div class="who">
+                  <strong>{w.name}</strong>
+                  <span class="small muted">{tk(`server.kind.${w.kind}`)}</span>
+                </div>
+                <div class="what small">
+                  {#if w.detail}<span class="mono muted">{w.detail}</span>{/if}
+                  {#if w.domains?.length}<span class="mono">{w.domains.join(', ')}</span>{/if}
+                  {#if w.ports?.length}<span class="mono muted">{t('server.port', { ports: w.ports.join(', ') })}</span>{/if}
+                </div>
+                <span class="small state" class:off={w.running === 0}>{status(w)}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="section">
+      <div class="section-head"><h2>{t('server.traffic')}</h2><span class="spacer"></span><button class="btn sm" onclick={openTraffic}>{t('common.change')}</button></div>
+      <p class="muted">{server.proxyPort ? t('server.trafficShared', { port: server.proxyPort }) : t('server.trafficDirect')}</p>
+    </div>
+
     <div class="section">
       <div class="section-head"><h2>{t('server.access')}</h2></div>
       <dl class="kv-grid">
@@ -251,6 +341,21 @@
   {/snippet}
 </Dialog>
 
+<Dialog bind:open={trafficOpen} title={t('server.trafficTitle')}>
+  <Segmented label={t('server.trafficTitle')} bind:value={mode} options={[{ id: 'direct', label: t('server.modeDirect') }, { id: 'shared', label: t('server.modeShared') }]} />
+  <p class="muted">{mode === 'shared' ? t('server.modeSharedHint') : t('server.modeDirectHint')}</p>
+  {#if mode === 'shared'}
+    <Field label={t('server.sharedPort')} hint={t('server.sharedPortHint')} id="t-port">
+      <input id="t-port" class="input tnum" type="number" min="1024" max="65534" step="1" bind:value={sharedPort} />
+    </Field>
+  {/if}
+  {#if trafficErr}<ErrorCard error={trafficErr} compact />{/if}
+  {#snippet actions()}
+    <button class="btn" onclick={() => (trafficOpen = false)}>{t('common.cancel')}</button>
+    <button class="btn primary" onclick={saveTraffic} disabled={busy}>{#if busy}<span class="spin"></span>{/if}{t('common.save')}</button>
+  {/snippet}
+</Dialog>
+
 <ConfirmDialog bind:open={deleteOpen} title={t('servers.deleteConfirm', { name: server?.name ?? '' })} confirmLabel={t('servers.delete')} danger requireText={server?.name ?? ''} {busy} onconfirm={del}>
   <p>{t('servers.deleteConfirmText')}</p>
   {#if server?.keyInstalled}
@@ -265,6 +370,11 @@
   .app:hover { background: var(--hover); }
   .app :global(svg) { color: var(--muted); }
   .gap { gap: 6px; }
+  .other { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 8.5rem; gap: 16px; align-items: center; padding: 12px 16px; background: var(--surface); }
+  .who, .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { color: var(--ok); text-align: right; }
+  .state.off { color: var(--muted); }
   .op { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
   .op > div { flex: 1; }
 </style>

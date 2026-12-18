@@ -3,7 +3,7 @@ export type Route =
   | { name: 'project'; id: string; tab?: ProjectTab; deploy?: boolean }
   | { name: 'project-new' }
   | { name: 'servers' }
-  | { name: 'server'; id: string }
+  | { name: 'server'; id: string; section?: 'traffic' }
   | { name: 'server-new' }
   | { name: 'vault' }
   | { name: 'history' }

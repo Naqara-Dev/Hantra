@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"hantra/internal/apperr"
@@ -84,7 +85,16 @@ func TestServerChecks(t *testing.T) {
 		{"root without curl", sshx.ServerInfo{IsRoot: true}, false, []want{{"serverDocker", CheckFail, "needsCurl"}, {"disk", CheckSkip, ""}}},
 		{"non root without docker", sshx.ServerInfo{}, false, []want{{"serverDocker", CheckFail, "notRoot"}}},
 		{"non root not in group", sshx.ServerInfo{DockerVersion: "28.1"}, false, []want{{"serverDocker", CheckFail, "noGroup"}}},
-		{"nginx on 80", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true}, false, []want{{"ports", CheckFail, ""}}},
+		{"something on 80", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true}, false, []want{{"ports", CheckFail, ""}}},
+		{"nginx with sites", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true, Port443: true,
+			Web: sshx.WebInfo{Servers: []string{"nginx"}, Sites: map[string][]string{"nginx": {"a.example.com", "b.example.com", "c.example.com", "d.example.com"}}}},
+			false, []want{{"ports", CheckFail, "webSites"}}},
+		{"nginx proxying without names", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true,
+			Web: sshx.WebInfo{Servers: []string{"nginx"}, InUse: []string{"nginx"}}}, false, []want{{"ports", CheckFail, "webInUse"}}},
+		{"fresh nginx", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true, Web: sshx.WebInfo{Servers: []string{"nginx"}}},
+			false, []want{{"ports", CheckFail, "webIdle"}}},
+		{"container on 80", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true, Web: sshx.WebInfo{Containers: []string{"traefik"}}},
+			false, []want{{"ports", CheckFail, "container"}}},
 		{"proxy owns 80", sshx.ServerInfo{IsRoot: true, DockerVersion: "28.1", DockerAccess: true, Port80: true, Port443: true, ProxyRunning: true}, true, []want{{"ports", CheckOK, ""}, {"proxy", CheckOK, ""}}},
 		{"cannot see containers", sshx.ServerInfo{DockerVersion: "28.1", InDockerGroup: false, Port443: true}, false, []want{{"ports", CheckWarn, ""}}},
 		{"disk full", sshx.ServerInfo{IsRoot: true, DockerVersion: "28", DockerAccess: true, DiskTotalMB: 20000, DiskFreeMB: 300}, true, []want{{"disk", CheckFail, ""}, {"proxy", CheckWarn, "proxyDown"}}},
@@ -103,5 +113,62 @@ func TestServerChecks(t *testing.T) {
 				t.Errorf("%s: %s = %+v, want %s/%s", cs.name, w.key, g, w.state, w.note)
 			}
 		}
+	}
+}
+
+func TestPortsCheck(t *testing.T) {
+	got := map[string]*ReadyCheck{}
+	set := func(key, state string, code apperr.Code, note, fix string, params map[string]string) {
+		got[key] = &ReadyCheck{Key: key, State: state, Code: string(code), Note: note, Fix: fix, Params: params}
+	}
+	web := sshx.WebInfo{Servers: []string{"nginx"}, Sites: map[string][]string{"nginx": {"a.example.com", "b.example.com", "c.example.com", "d.example.com"}}}
+	busy := &sshx.ServerInfo{IsRoot: true, DockerAccess: true, Port80: true, Port443: true, Web: web, Listening: []string{"22", "80", "443"}}
+
+	portsCheck(busy, &store.Server{ID: "s1"}, set)
+	p := got["ports"]
+	if p.Fix != "shareProxy" || p.Params["owner"] != "nginx" || p.Params["domains"] != "a.example.com, b.example.com, c.example.com +1" {
+		t.Fatalf("direct: %+v", p)
+	}
+
+	// Behind nginx: 80/443 being busy is expected.
+	portsCheck(busy, &store.Server{ID: "s1", ProxyPort: 8080}, set)
+	if p := got["ports"]; p.State != CheckOK || p.Note != "shared" || p.Params["port"] != "8080" || p.Params["owner"] != "nginx" {
+		t.Fatalf("shared: %+v", p)
+	}
+	taken := *busy
+	taken.Listening = []string{"80", "443", "8081"}
+	portsCheck(&taken, &store.Server{ID: "s1", ProxyPort: 8080}, set)
+	if p := got["ports"]; p.State != CheckFail || p.Note != "sharedTaken" || p.Params["port"] != "8081" {
+		t.Fatalf("shared taken: %+v", p)
+	}
+	// Once kamal-proxy runs there, its own ports don't count as taken.
+	taken.ProxyRunning = true
+	portsCheck(&taken, &store.Server{ID: "s1", ProxyPort: 8080}, set)
+	if p := got["ports"]; p.State != CheckOK {
+		t.Fatalf("shared running: %+v", p)
+	}
+}
+
+func TestAllCloudflare(t *testing.T) {
+	if !allCloudflare([]string{"104.21.32.1", "172.67.1.2", "2606:4700:3030::6815:2001"}) {
+		t.Fatal("cloudflare ips")
+	}
+	if allCloudflare([]string{"104.21.32.1", "203.0.113.5"}) || allCloudflare([]string{"nope"}) {
+		t.Fatal("mixed")
+	}
+}
+
+func TestWebServerConfig(t *testing.T) {
+	n := webServerConfig("nginx", "app.example.com", 8080)
+	for _, want := range []string{"server_name app.example.com;", "proxy_pass http://127.0.0.1:8080;", "proxy_set_header Host $host;", "X-Forwarded-Proto $scheme"} {
+		if !strings.Contains(n, want) {
+			t.Fatalf("nginx block lacks %q:\n%s", want, n)
+		}
+	}
+	if got := webServerConfig("caddy", "app.example.com", 9000); got != "app.example.com {\n\treverse_proxy 127.0.0.1:9000\n}\n" {
+		t.Fatalf("caddy: %q", got)
+	}
+	if a := webServerConfig("apache2", "app.example.com", 8080); !strings.Contains(a, "ProxyPass / http://127.0.0.1:8080/") {
+		t.Fatalf("apache: %s", a)
 	}
 }

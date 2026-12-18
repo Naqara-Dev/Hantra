@@ -76,7 +76,7 @@
         {:else if route.name === 'project'}<ProjectDetail id={route.id} tab={route.tab} />
         {:else if route.name === 'project-new'}<AddProject />
         {:else if route.name === 'servers'}<Servers />
-        {:else if route.name === 'server'}<ServerDetail id={route.id} />
+        {:else if route.name === 'server'}<ServerDetail id={route.id} section={route.section} />
         {:else if route.name === 'server-new'}<AddServer />
         {:else if route.name === 'vault'}<VaultPage />
         {:else if route.name === 'history'}<History />

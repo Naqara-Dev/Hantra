@@ -33,5 +33,6 @@ export type {
     StageEvent,
     SystemStatus,
     UpdateStatus,
-    VaultEntry
+    VaultEntry,
+    WebServerBlock
 } from "./models.js";

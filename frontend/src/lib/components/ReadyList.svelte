@@ -12,11 +12,20 @@
     fixing?: string
   } = $props()
 
+  const WEB_SERVERS = ['nginx', 'caddy', 'apache2', 'httpd', 'lighttpd']
+
   // Shell commands shown for problems only fixable on the server. They are
   // not translated: the user pastes them into a terminal.
   function command(c: ReadyCheck): string {
     const user = c.params?.user || 'deploy'
-    if (c.key === 'ports' && c.code === 'PORT_IN_USE') return 'sudo systemctl disable --now nginx apache2 caddy 2>/dev/null; sudo ss -ltnp | grep -E ":(80|443) "'
+    if (c.key === 'ports' && c.code === 'PORT_IN_USE') {
+      // Only a web server that serves nothing may be stopped, and only that
+      // one. Anything else gets a command that just shows who holds the port.
+      const owner = c.params?.owner ?? ''
+      if (c.note === 'webIdle' && WEB_SERVERS.includes(owner)) return `sudo systemctl disable --now ${owner}`
+      if (!c.note) return `sudo ss -ltnp | grep -E ':(80|443) '`
+      return ''
+    }
     if (c.key !== 'serverDocker') return ''
     switch (c.note) {
       case 'needsCurl': return 'apt-get update && apt-get install -y curl'

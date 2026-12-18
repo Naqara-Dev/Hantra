@@ -47,6 +47,14 @@ export function ScanHostKey(host: string, port: number): $CancellablePromise<ssh
     return $Call.ByID(1575549065, host, port);
 }
 
+/**
+ * SetProxyPort puts kamal-proxy behind the server's own web server (a
+ * local port) or in front of everything (0).
+ */
+export function SetProxyPort(id: string, port: number): $CancellablePromise<store$0.Server | null> {
+    return $Call.ByID(1048716838, id, port);
+}
+
 export function Test(id: string): $CancellablePromise<store$0.Server | null> {
     return $Call.ByID(199867709, id);
 }
@@ -57,4 +65,19 @@ export function TrustHostKey(id: string, hostKey: string): $CancellablePromise<s
 
 export function Update(id: string, up: core$0.ServerUpdate): $CancellablePromise<store$0.Server | null> {
     return $Call.ByID(1397933644, id, up);
+}
+
+/**
+ * WebServerBlock is the config to add to the server's web server so the
+ * target's domain reaches its app in shared mode.
+ */
+export function WebServerBlock(targetID: string, owner: string): $CancellablePromise<core$0.WebServerBlock | null> {
+    return $Call.ByID(2829311323, targetID, owner);
+}
+
+/**
+ * Workloads lists what else runs on the server. It only reads.
+ */
+export function Workloads(id: string): $CancellablePromise<sshx$0.Workload[] | null> {
+    return $Call.ByID(625645893, id);
 }

@@ -26,6 +26,10 @@ type ServerInfo struct {
 	Port80       bool `json:"port80"`
 	Port443      bool `json:"port443"`
 	HasCurl      bool `json:"hasCurl"`
+	// Listening holds every TCP port with a listener. Web says who holds
+	// ports 80 and 443 when it isn't kamal-proxy.
+	Listening []string `json:"listening"`
+	Web       WebInfo  `json:"web"`
 }
 
 const marker = "::hantra::"
@@ -36,7 +40,7 @@ const probeScript = `uname -m; echo ` + marker + `; cat /etc/os-release 2>/dev/n
 	`; docker --version 2>/dev/null; echo ` + marker + `; id -u; echo ` + marker + `; id -nG 2>/dev/null; echo ` + marker +
 	`; docker ps --filter name=kamal-proxy --format '{{.Names}}' 2>/dev/null && echo ok; echo ` + marker +
 	`; (ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null) | awk '{print $4}'; echo ` + marker +
-	`; command -v curl >/dev/null 2>&1 && echo yes`
+	`; command -v curl >/dev/null 2>&1 && echo yes; echo ` + marker + `; ` + webScript
 
 // Probe runs read only commands and parses the result.
 func Probe(c *ssh.Client) (*ServerInfo, error) {
@@ -75,7 +79,9 @@ func ParseProbe(out string) *ServerInfo {
 		}
 	}
 	info.Port80, info.Port443 = parseListen(get(8))
+	info.Listening = listeningPorts(get(8))
 	info.HasCurl = get(9) == "yes"
+	info.Web = parseWeb(get(10), get(11), get(12), get(13))
 	return info
 }
 
@@ -157,6 +163,28 @@ func parseListen(s string) (p80, p443 bool) {
 		}
 	}
 	return
+}
+
+// listeningPorts returns the distinct port numbers in a list of local
+// addresses.
+func listeningPorts(s string) []string {
+	out := []string{}
+	for _, f := range strings.Fields(s) {
+		i := strings.LastIndexAny(f, ":.")
+		if i < 0 || i == len(f)-1 {
+			continue
+		}
+		p := f[i+1:]
+		if _, err := strconv.Atoi(p); err == nil && !contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Listens reports whether some program listens on the port.
+func (i *ServerInfo) Listens(port int) bool {
+	return contains(i.Listening, strconv.Itoa(port))
 }
 
 var serviceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)

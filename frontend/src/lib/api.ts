@@ -6,7 +6,7 @@ export * as Deploys from '../../bindings/hantra/internal/app/deploys'
 export type * from '../../bindings/hantra/internal/core/models'
 export type { Server, Target, Run, Stage, GitCredential, RunFilter } from '../../bindings/hantra/internal/store/models'
 export type { Status as VaultStatus } from '../../bindings/hantra/internal/vault/models'
-export type { HostKeyInfo } from '../../bindings/hantra/internal/sshx/models'
+export type { HostKeyInfo, Workload } from '../../bindings/hantra/internal/sshx/models'
 export type { Status as DockerStatus, PullProgress } from '../../bindings/hantra/internal/dockerx/models'
 export type { Result as DetectResult } from '../../bindings/hantra/internal/detect/models'
 

@@ -370,6 +370,14 @@ func resolveIPs(ctx context.Context, host string) []string {
 
 // CheckDNS verifies the domain resolves to the server.
 func (c *Core) CheckDNS(ctx context.Context, domain, serverHost string) error {
+	_, err := c.DNSStatus(ctx, domain, serverHost)
+	return err
+}
+
+// DNSStatus checks where the domain points. A domain proxied by Cloudflare
+// resolves to Cloudflare, not the server, and that is fine: the note says
+// so, since the origin it forwards to can't be seen from outside.
+func (c *Core) DNSStatus(ctx context.Context, domain, serverHost string) (note string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	want := resolveIPs(ctx, serverHost)
@@ -380,17 +388,56 @@ func (c *Core) CheckDNS(ctx context.Context, domain, serverHost string) error {
 	}
 	var dnsErr *net.DNSError
 	if err != nil && !errors.As(err, &dnsErr) {
-		return nil // network trouble: do not block the deploy on it
+		return "", nil // network trouble: do not block the deploy on it
 	}
 	for _, g := range got {
 		for _, w := range want {
 			if net.ParseIP(g).Equal(net.ParseIP(w)) {
-				return nil
+				return "", nil
 			}
 		}
 	}
+	if len(got) > 0 && allCloudflare(got) {
+		return "behindCloudflare", nil
+	}
 	found := strings.Join(got, ", ")
-	return apperr.New(apperr.DNSNotPointed, "domain", domain, "ip", ip, "found", found)
+	return "", apperr.New(apperr.DNSNotPointed, "domain", domain, "ip", ip, "found", found)
+}
+
+// Cloudflare's published edge ranges (cloudflare.com/ips).
+var cloudflareNets = func() []*net.IPNet {
+	var out []*net.IPNet
+	for _, c := range []string{
+		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
+		"108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
+		"162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+		"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+		"2a06:98c0::/29", "2c0f:f248::/32",
+	} {
+		_, n, _ := net.ParseCIDR(c)
+		out = append(out, n)
+	}
+	return out
+}()
+
+func allCloudflare(ips []string) bool {
+	for _, s := range ips {
+		ip := net.ParseIP(s)
+		if ip == nil {
+			return false
+		}
+		in := false
+		for _, n := range cloudflareNets {
+			if n.Contains(ip) {
+				in = true
+				break
+			}
+		}
+		if !in {
+			return false
+		}
+	}
+	return true
 }
 
 // readKey returns a private key from an uploaded file's contents or, on the

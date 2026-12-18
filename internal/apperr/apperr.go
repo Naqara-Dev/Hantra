@@ -52,6 +52,7 @@ const (
 	RegistryPortBusy     Code = "REGISTRY_PORT_BUSY"
 	RegistryPortTaken    Code = "REGISTRY_PORT_TAKEN" // params: port, want
 	ServiceTaken         Code = "SERVICE_TAKEN"       // params: service; another Kamal app on the server uses it
+	ProxyModeLocked      Code = "PROXY_MODE_LOCKED"   // kamal-proxy already runs with the other port setup
 	GitAuthFailed        Code = "GIT_AUTH_FAILED"
 	GitFailed            Code = "GIT_FAILED"
 	GitUnreachable       Code = "GIT_UNREACHABLE"

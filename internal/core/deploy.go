@@ -109,6 +109,7 @@ func (c *Core) renderInput(j *job) kamal.Input {
 		AppPort: j.project.AppPort, HealthPath: j.project.HealthcheckPath, Arch: arch,
 		SSHUser: j.server.User, SSHPort: j.server.Port, RegistryPort: j.target.RegistryPort, EnvClear: j.target.EnvClear, SecretKeys: j.target.SecretKeys,
 		DockerfileMode: j.project.DockerfileMode, Framework: j.project.Framework, PackageManager: j.project.PackageManager,
+		ProxyPort: j.server.ProxyPort,
 	}
 	if r != nil && j.project.SourceType != "image" {
 		in.HasBuild, in.OutputDir, in.NextStandalone, in.Hints = r.HasBuildScript, r.OutputDir, r.NextStandalone, r.Hints

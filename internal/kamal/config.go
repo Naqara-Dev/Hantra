@@ -87,6 +87,9 @@ type Input struct {
 	NextStandalone bool
 	Hints          templates.Hints
 	Image          string // prebuilt image (image projects)
+	// ProxyPort > 0 runs kamal-proxy on 127.0.0.1 at that port, behind the
+	// server's own web server. TLS is then that web server's job.
+	ProxyPort int
 }
 
 type File struct {
@@ -136,10 +139,11 @@ func Render(in Input) ([]File, error) {
 	sort.Strings(secrets)
 
 	deploy, err := templates.DeployYML(templates.DeployData{
-		Service: in.Service, Host: in.Host, Domain: in.Domain, SSL: in.SSL && in.Domain != "",
+		// Behind another web server, TLS ends there; kamal-proxy speaks HTTP.
+		Service: in.Service, Host: in.Host, Domain: in.Domain, SSL: in.SSL && in.Domain != "" && in.ProxyPort == 0,
 		AppPort: in.AppPort, HealthPath: in.HealthPath, Arch: in.Arch, Dockerfile: in.dockerfileName(),
 		BuildArgs: args, SSHUser: in.SSHUser, SSHPort: in.SSHPort, EnvClear: clear, SecretKeys: secrets,
-		RegistryPort: in.RegistryPort,
+		RegistryPort: in.RegistryPort, ProxyPort: in.ProxyPort,
 	})
 	if err != nil {
 		return nil, err

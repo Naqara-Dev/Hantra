@@ -232,6 +232,23 @@ func (s *Servers) Delete(ctx context.Context, id string, revoke bool) error {
 }
 func (s *Servers) Apps(id string) ([]core.ServerApp, error) { return s.c.ServerApps(id) }
 
+// Workloads lists what else runs on the server. It only reads.
+func (s *Servers) Workloads(ctx context.Context, id string) ([]sshx.Workload, error) {
+	return s.c.ServerWorkloads(ctx, id)
+}
+
+// SetProxyPort puts kamal-proxy behind the server's own web server (a
+// local port) or in front of everything (0).
+func (s *Servers) SetProxyPort(ctx context.Context, id string, port int) (*store.Server, error) {
+	return s.c.SetProxyPort(ctx, id, port)
+}
+
+// WebServerBlock is the config to add to the server's web server so the
+// target's domain reaches its app in shared mode.
+func (s *Servers) WebServerBlock(targetID, owner string) (*core.WebServerBlock, error) {
+	return s.c.WebServerBlock(targetID, owner)
+}
+
 // Projects
 
 type Projects struct{ c *core.Core }

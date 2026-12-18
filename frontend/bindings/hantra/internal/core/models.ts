@@ -336,6 +336,12 @@ export interface ServerView {
     "dockerVersion": string;
     "lastCheckedAt": number;
     "createdAt": number;
+
+    /**
+     * ProxyPort > 0: kamal-proxy listens on 127.0.0.1:ProxyPort behind the
+     * server's own web server instead of on ports 80 and 443.
+     */
+    "proxyPort": number;
     "appCount": number;
 }
 
@@ -414,4 +420,17 @@ export interface VaultEntry {
     "group": string;
     "ownerId": string;
     "ownerName": string;
+}
+
+/**
+ * WebServerBlock is the config the user adds to the server's own web
+ * server so a domain reaches kamal-proxy in shared mode. Empty when the
+ * target has no domain or its server isn't in shared mode.
+ */
+export interface WebServerBlock {
+    /**
+     * nginx | caddy | apache2
+     */
+    "owner": string;
+    "config": string;
 }

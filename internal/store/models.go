@@ -27,17 +27,20 @@ type Server struct {
 	DockerVersion   string `json:"dockerVersion"`
 	LastCheckedAt   int64  `json:"lastCheckedAt"`
 	CreatedAt       int64  `json:"createdAt"`
+	// ProxyPort > 0: kamal-proxy listens on 127.0.0.1:ProxyPort behind the
+	// server's own web server instead of on ports 80 and 443.
+	ProxyPort int `json:"proxyPort"`
 }
 
 const serverCols = `id, name, host, port, user, auth_type, key_ref, public_key, host_key, host_fingerprint, key_installed,
- os, arch, ram_mb, disk_free_mb, disk_total_mb, docker_installed, docker_version, last_checked_at, created_at`
+ os, arch, ram_mb, disk_free_mb, disk_total_mb, docker_installed, docker_version, last_checked_at, created_at, proxy_port`
 
 func scanServer(sc interface{ Scan(...any) error }) (*Server, error) {
 	var s Server
 	var ki, di int
 	err := sc.Scan(&s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.AuthType, &s.KeyRef, &s.PublicKey, &s.HostKey,
 		&s.HostFingerprint, &ki, &s.OS, &s.Arch, &s.RAMMB, &s.DiskFreeMB, &s.DiskTotalMB, &di, &s.DockerVersion,
-		&s.LastCheckedAt, &s.CreatedAt)
+		&s.LastCheckedAt, &s.CreatedAt, &s.ProxyPort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -67,15 +70,16 @@ func (s *Store) Server(id string) (*Server, error) {
 }
 
 func (s *Store) SaveServer(v *Server) error {
-	_, err := s.DB.Exec(`INSERT INTO servers (`+serverCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO servers (`+serverCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET name=excluded.name, host=excluded.host, port=excluded.port, user=excluded.user,
  auth_type=excluded.auth_type, key_ref=excluded.key_ref, public_key=excluded.public_key, host_key=excluded.host_key,
  host_fingerprint=excluded.host_fingerprint, key_installed=excluded.key_installed, os=excluded.os, arch=excluded.arch,
  ram_mb=excluded.ram_mb, disk_free_mb=excluded.disk_free_mb, disk_total_mb=excluded.disk_total_mb,
- docker_installed=excluded.docker_installed, docker_version=excluded.docker_version, last_checked_at=excluded.last_checked_at`,
+ docker_installed=excluded.docker_installed, docker_version=excluded.docker_version, last_checked_at=excluded.last_checked_at,
+ proxy_port=excluded.proxy_port`,
 		v.ID, v.Name, v.Host, v.Port, v.User, v.AuthType, v.KeyRef, v.PublicKey, v.HostKey, v.HostFingerprint,
 		b2i(v.KeyInstalled), v.OS, v.Arch, v.RAMMB, v.DiskFreeMB, v.DiskTotalMB, b2i(v.DockerInstalled), v.DockerVersion,
-		v.LastCheckedAt, v.CreatedAt)
+		v.LastCheckedAt, v.CreatedAt, v.ProxyPort)
 	return err
 }
 

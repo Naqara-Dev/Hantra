@@ -211,12 +211,13 @@ func (c *Core) Readiness(ctx context.Context, targetID string) (*Readiness, erro
 	// DNS only matters with a domain and HTTPS.
 	if srv != nil && t.Domain != "" && t.SSL {
 		wg.Go(func() {
-			if err := c.CheckDNS(ctx, t.Domain, srv.Host); err != nil {
+			note, err := c.DNSStatus(ctx, t.Domain, srv.Host)
+			if err != nil {
 				code, params := codeOf(err)
 				set("dns", CheckWarn, code, "", "", params)
 				return
 			}
-			set("dns", CheckOK, "", "", "", map[string]string{"domain": t.Domain})
+			set("dns", CheckOK, "", note, "", map[string]string{"domain": t.Domain})
 		})
 	} else {
 		set("dns", CheckSkip, "", "", "", nil)
@@ -324,23 +325,7 @@ func (c *Core) serverChecks(info *sshx.ServerInfo, srv *store.Server, t *store.T
 		set("serverDocker", CheckOK, "", "", "", map[string]string{"version": info.DockerVersion})
 	}
 
-	// Something other than kamal-proxy holding 80/443 makes the proxy fail.
-	busy := []string{}
-	if info.Port80 {
-		busy = append(busy, "80")
-	}
-	if info.Port443 {
-		busy = append(busy, "443")
-	}
-	switch {
-	case info.ProxyRunning || len(busy) == 0:
-		set("ports", CheckOK, "", "", "", nil)
-	case !info.IsRoot && !info.DockerAccess:
-		// We cannot see containers, so we cannot tell who holds the port.
-		set("ports", CheckWarn, apperr.PortInUse, "", "", map[string]string{"port": busy[0]})
-	default:
-		set("ports", CheckFail, apperr.PortInUse, "", "", map[string]string{"port": busy[0]})
-	}
+	portsCheck(info, srv, set)
 
 	free := strconv.Itoa(info.DiskFreeMB)
 	switch {
@@ -362,6 +347,87 @@ func (c *Core) serverChecks(info *sshx.ServerInfo, srv *store.Server, t *store.T
 	default:
 		set("proxy", CheckOK, "", "willInstall", "", nil)
 	}
+}
+
+// portsCheck works out whether kamal-proxy can take the web ports and,
+// when something else holds them, who it is. It never suggests stopping a
+// web server that still serves sites: that would take them offline.
+func portsCheck(info *sshx.ServerInfo, srv *store.Server, set func(key, state string, code apperr.Code, note, fix string, params map[string]string)) {
+	// Behind the server's own web server, kamal-proxy only needs its two
+	// local ports.
+	if p := srv.ProxyPort; p > 0 {
+		params := map[string]string{"port": strconv.Itoa(p), "owner": webOwner(info)}
+		switch {
+		case info.ProxyRunning:
+			set("ports", CheckOK, "", "shared", "", params)
+		case info.Listens(p) || info.Listens(p+1):
+			taken := p
+			if !info.Listens(p) {
+				taken = p + 1
+			}
+			set("ports", CheckFail, apperr.PortInUse, "sharedTaken", "openServer", map[string]string{"port": strconv.Itoa(taken), "serverId": srv.ID})
+		default:
+			set("ports", CheckOK, "", "shared", "", params)
+		}
+		return
+	}
+
+	busy := []string{}
+	if info.Port80 {
+		busy = append(busy, "80")
+	}
+	if info.Port443 {
+		busy = append(busy, "443")
+	}
+	if info.ProxyRunning || len(busy) == 0 {
+		set("ports", CheckOK, "", "", "", nil)
+		return
+	}
+	params := map[string]string{"port": busy[0], "serverId": srv.ID}
+	for _, w := range info.Web.Servers {
+		params["owner"] = w
+		if d := info.Web.Sites[w]; len(d) > 0 {
+			params["domains"] = joinShort(d, 3)
+			set("ports", CheckFail, apperr.PortInUse, "webSites", "shareProxy", params)
+			return
+		}
+		if info.Web.Busy(w) {
+			set("ports", CheckFail, apperr.PortInUse, "webInUse", "shareProxy", params)
+			return
+		}
+	}
+	if len(info.Web.Servers) > 0 {
+		// Only a welcome page: stopping it is safe, or share it anyway.
+		set("ports", CheckFail, apperr.PortInUse, "webIdle", "shareProxy", params)
+		return
+	}
+	if len(info.Web.Containers) > 0 {
+		params["name"] = joinShort(info.Web.Containers, 2)
+		set("ports", CheckFail, apperr.PortInUse, "container", "", params)
+		return
+	}
+	if !info.IsRoot && !info.DockerAccess {
+		// We cannot see containers, so we cannot tell who holds the port.
+		set("ports", CheckWarn, apperr.PortInUse, "", "", params)
+		return
+	}
+	set("ports", CheckFail, apperr.PortInUse, "", "", params)
+}
+
+// webOwner names the web server in front of kamal-proxy in shared mode.
+func webOwner(info *sshx.ServerInfo) string {
+	if len(info.Web.Servers) > 0 {
+		return info.Web.Servers[0]
+	}
+	return "nginx"
+}
+
+// joinShort lists the first n items and how many more there are.
+func joinShort(list []string, n int) string {
+	if len(list) <= n {
+		return strings.Join(list, ", ")
+	}
+	return strings.Join(list[:n], ", ") + " +" + strconv.Itoa(len(list)-n)
 }
 
 // serviceTaken stops a first deploy from replacing another Kamal app on

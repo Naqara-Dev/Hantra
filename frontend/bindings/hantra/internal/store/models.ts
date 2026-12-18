@@ -69,6 +69,12 @@ export interface Server {
     "dockerVersion": string;
     "lastCheckedAt": number;
     "createdAt": number;
+
+    /**
+     * ProxyPort > 0: kamal-proxy listens on 127.0.0.1:ProxyPort behind the
+     * server's own web server instead of on ports 80 and 443.
+     */
+    "proxyPort": number;
 }
 
 export interface Stage {
