@@ -16,6 +16,9 @@ import * as core$0 from "../core/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as portal$0 from "../portal/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as sshx$0 from "../sshx/models.js";
 
 /**
  * AnswerMCP is the user's answer to an assistant's request.
@@ -44,6 +47,14 @@ export function CancelPull(): $CancellablePromise<void> {
  */
 export function CheckUpdate(): $CancellablePromise<core$0.UpdateStatus> {
     return $Call.ByID(2956037917);
+}
+
+/**
+ * LocalKeys lists the private keys in ~/.ssh by name and type, so the
+ * user can pick one instead of hunting for the file.
+ */
+export function LocalKeys(): $CancellablePromise<sshx$0.LocalKey[] | null> {
+    return $Call.ByID(1737929039);
 }
 
 /**

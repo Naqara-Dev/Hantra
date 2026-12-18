@@ -17,6 +17,7 @@ import (
 var blocked = map[string]bool{
 	"System.PickFolder":        true,
 	"System.PickFile":          true,
+	"System.LocalKeys":         true, // keys on the host, not the browser's computer
 	"System.SetPortal":         true,
 	"System.SetPortalPassword": true,
 	"System.ApplyUpdate":       true, // replaces the app on the host

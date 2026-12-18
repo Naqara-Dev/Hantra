@@ -5,6 +5,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -165,6 +167,16 @@ func (s *System) PickFolder(title string) (string, error) {
 
 func (s *System) PickFile(title string) (string, error) {
 	return application.Get().Dialog.OpenFile().SetTitle(title).CanChooseFiles(true).ShowHiddenFiles(true).PromptForSingleSelection()
+}
+
+// LocalKeys lists the private keys in ~/.ssh by name and type, so the
+// user can pick one instead of hunting for the file.
+func (s *System) LocalKeys() []sshx.LocalKey {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return []sshx.LocalKey{}
+	}
+	return sshx.LocalKeys(filepath.Join(home, ".ssh"))
 }
 
 // Vault

@@ -9,3 +9,18 @@ export interface HostKeyInfo {
     "fingerprint": string;
     "algorithm": string;
 }
+
+/**
+ * LocalKey describes a private key found on this computer. It never
+ * carries the key itself.
+ */
+export interface LocalKey {
+    "path": string;
+    "name": string;
+
+    /**
+     * "ED25519", "RSA 4096", "ECDSA 256", or "" if unknown
+     */
+    "type": string;
+    "encrypted": boolean;
+}

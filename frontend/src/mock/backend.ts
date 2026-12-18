@@ -279,7 +279,12 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   },
   'System.CancelPull': () => {},
   'System.PickFolder': () => '~/projects/coffee-shop',
-  'System.PickFile': () => '~/.ssh/id_ed25519',
+  'System.PickFile': () => '/Users/you/Downloads/vps.pem',
+  'System.LocalKeys': () => [
+    { path: '/Users/you/.ssh/id_ed25519', name: 'id_ed25519', type: 'ED25519', encrypted: false },
+    { path: '/Users/you/.ssh/id_rsa', name: 'id_rsa', type: 'RSA 4096', encrypted: true },
+    { path: '/Users/you/.ssh/hetzner', name: 'hetzner', type: 'ED25519', encrypted: false },
+  ],
 
   'Vault.Status': () => ({ ...db.vault, itemCount: vaultEntries().length }),
   'Vault.Setup': (mode: string) => Object.assign(db.vault, { initialized: true, mode, locked: false }),

@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  import { isPortal, chooseFile } from '../portal.svelte'
+  import { isPortal } from '../portal.svelte'
   import { onMount } from 'svelte'
   import { Projects, System, toAppError, type AppError, type GitCredential } from '../api'
   import { t, tk, fmtRelative } from '../i18n.svelte'
@@ -25,6 +25,7 @@
   import CopyField from './CopyField.svelte'
   import ErrorCard from './ErrorCard.svelte'
   import Segmented from './Segmented.svelte'
+  import KeyPicker from './KeyPicker.svelte'
 
   let { onchange, headless = false }: { onchange?: (list: GitCredential[]) => void; headless?: boolean } = $props()
 
@@ -40,6 +41,9 @@
   let hosting = $state<'cloud' | 'self'>('cloud')
   let method = $state<'token' | 'key'>('token')
   let keySource = $state<'generate' | 'import'>('generate')
+  let keyData = $state('')
+  let keyEncrypted = $state(false)
+  let keyReady = $state(false)
   let form = $state({ name: '', host: 'github.com', username: 'x-access-token', token: '', caCert: '', keyPath: '', keyPassphrase: '' })
 
   const preset = $derived(PROVIDERS.find((p) => p.id === provider)!)
@@ -47,7 +51,7 @@
   const needsUser = $derived(provider === 'gitea' || provider === 'other' || (provider === 'bitbucket' && hosting === 'self'))
   const canSave = $derived(
     !busy && form.name.trim() !== '' && form.host.trim() !== '' &&
-      (method === 'token' ? form.token.trim().length > 0 : keySource === 'generate' || form.keyPath !== ''),
+      (method === 'token' ? form.token.trim().length > 0 : keySource === 'generate' || keyReady),
   )
 
   async function load() {
@@ -80,24 +84,6 @@
   function setHosting(h: string) {
     hosting = h as 'cloud' | 'self'
     form.host = hosting === 'cloud' ? preset.host : ''
-  }
-
-  let keyData = ''
-  async function pickKey() {
-    if (isPortal) {
-      try {
-        const f = await chooseFile(64 * 1024)
-        if (f) {
-          form.keyPath = f.name
-          keyData = f.text
-        }
-      } catch (e) {
-        err = toAppError(e)
-      }
-      return
-    }
-    const p = await System.PickFile(t('addServer.pickKey'))
-    if (p) form.keyPath = p
   }
 
   async function save() {
@@ -215,10 +201,10 @@
       {#if keySource === 'generate'}
         <p class="small muted">{t('git.deployKeyExplain')}</p>
       {:else}
-        <Field label={t('addServer.keyFile')} id="g-key" error={fieldError(err, 'keyPath')}>
-          <div class="row"><input id="g-key" class="input mono" value={form.keyPath} readonly placeholder={t('addServer.noFile')} /><button class="btn" onclick={pickKey}>{t('addServer.chooseFile')}</button></div>
+        <Field label={t('keyPick.label')} id="g-key">
+          <KeyPicker id="g-key" bind:path={form.keyPath} bind:data={keyData} bind:encrypted={keyEncrypted} bind:ready={keyReady} error={fieldError(err, 'keyPath')} onerror={(e) => (err = e)} />
         </Field>
-        <Field label={t('addServer.keyPassphrase')} id="g-kp" hint={t('git.keyPassphraseHint')} error={fieldError(err, 'keyPassphrase')}>
+        <Field label={t('addServer.keyPassphrase')} id="g-kp" hint={keyEncrypted ? t('addServer.keyPassphraseHint') : t('git.keyPassphraseHint')} error={fieldError(err, 'keyPassphrase')}>
           <SecretInput id="g-kp" bind:value={form.keyPassphrase} />
         </Field>
       {/if}
@@ -277,5 +263,4 @@
   .opts { display: flex; flex-wrap: wrap; gap: 8px; }
   .disclose { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--step--1); font-weight: 500; cursor: pointer; }
   .disclose:hover { color: var(--ink); }
-  .row .input { flex: 1; }
 </style>

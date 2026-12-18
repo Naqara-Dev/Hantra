@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { isPortal, chooseFile } from '../lib/portal.svelte'
-  import { Servers, System, toAppError, type AppError, type HostKeyInfo, type Server } from '../lib/api'
+  import { isPortal } from '../lib/portal.svelte'
+  import { Servers, toAppError, type AppError, type HostKeyInfo, type Server } from '../lib/api'
   import { router } from '../lib/stores/router.svelte'
   import { t, tk } from '../lib/i18n.svelte'
   import Icon from '../lib/components/Icon.svelte'
@@ -10,6 +10,7 @@
   import CopyField from '../lib/components/CopyField.svelte'
   import Segmented from '../lib/components/Segmented.svelte'
   import ServerFacts from '../lib/components/ServerFacts.svelte'
+  import KeyPicker from '../lib/components/KeyPicker.svelte'
   import { fieldError, issueMsg, onField } from '../lib/forms'
   import * as v from '../lib/validate'
 
@@ -23,6 +24,9 @@
   let user = $state('root')
   let method = $state<'generate' | 'existing'>('generate')
   let keyPath = $state('')
+  let keyData = $state('')
+  let keyEncrypted = $state(false)
+  let keyReady = $state(false)
   let keyPass = $state('')
   let needPass = $state(false)
   let hostKey = $state<HostKeyInfo | null>(null)
@@ -45,6 +49,9 @@
       if (onField(err, 'name', 'host', 'port', 'user')) {
         touched = true
         step = 'connect'
+      } else if (onField(err, 'keyPath') || err.code === 'KEY_INVALID') {
+        // A key that cannot be read belongs next to the key picker.
+        step = 'access'
       }
     } finally {
       busy = false
@@ -85,27 +92,12 @@
       step = 'done'
     })
 
-  let keyData = ''
-  async function pickKey() {
-    if (isPortal) {
-      try {
-        const f = await chooseFile(64 * 1024)
-        if (f) {
-          keyPath = f.name
-          keyData = f.text
-          needPass = false
-        }
-      } catch (e) {
-        err = toAppError(e)
-      }
-      return
-    }
-    const p = await System.PickFile(t('addServer.pickKey'))
-    if (p) {
-      keyPath = p
-      needPass = false
-    }
-  }
+  // A different key may not need the passphrase the last one asked for.
+  $effect(() => {
+    void keyPath
+    void keyData
+    needPass = false
+  })
 
   const idx = $derived(order.indexOf(step))
 
@@ -176,18 +168,18 @@
         </button>
       </div>
       {#if method === 'existing'}
-        <Field label={t('addServer.keyFile')} id="s-key">
-          <div class="row"><code class="path">{keyPath || t('addServer.noFile')}</code><button class="btn sm" onclick={pickKey}>{t('addServer.chooseFile')}</button></div>
+        <Field label={t('keyPick.label')} id="s-key">
+          <KeyPicker id="s-key" bind:path={keyPath} bind:data={keyData} bind:encrypted={keyEncrypted} bind:ready={keyReady} error={fieldError(err, 'keyPath')} onerror={(e) => (err = e)} />
         </Field>
-        {#if needPass}
+        {#if needPass || keyEncrypted}
           <Field label={t('addServer.keyPassphrase')} hint={t('addServer.keyPassphraseHint')} id="s-kp"><SecretInput id="s-kp" bind:value={keyPass} /></Field>
         {/if}
       {/if}
-      {#if err}<ErrorCard error={err} compact />{/if}
+      {#if err && !onField(err, 'keyPath')}<ErrorCard error={err} compact />{/if}
       <div class="row foot">
         <button class="btn" onclick={() => (step = 'connect')}>{t('common.back')}</button>
         <span class="spacer"></span>
-        <button class="btn primary" disabled={busy || (method === 'existing' && !keyPath)} onclick={scan}>{#if busy}<span class="spin"></span>{/if}{t('addServer.connect')}</button>
+        <button class="btn primary" disabled={busy || (method === 'existing' && !keyReady)} onclick={scan}>{#if busy}<span class="spin"></span>{/if}{t('addServer.connect')}</button>
       </div>
     </div>
 
@@ -253,7 +245,6 @@
   .choice[aria-pressed='true'] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
   .choice span { color: var(--ink-2); font-size: var(--step--1); }
   .choice em { font-style: normal; font-size: 12px; font-weight: 500; margin-left: 6px; padding: 1px 7px; border-radius: 10px; background: var(--signal-soft); }
-  .path { flex: 1; min-width: 0; padding: 8px 11px; border-radius: var(--r); background: var(--sunken); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .identity { display: flex; gap: 16px; padding: 4px 0 8px; }
   .identity > :global(svg) { color: var(--ink-2); flex: none; }
   .identity .stack { gap: 8px; min-width: 0; }
