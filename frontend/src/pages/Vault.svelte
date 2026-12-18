@@ -194,13 +194,15 @@
   {#if st?.mode === 'passphrase'}
     <Field label={t('vault.currentPassphrase')} id="v-cur"><SecretInput id="v-cur" bind:value={current} /></Field>
   {/if}
-  <Field label={t('vault.passphrase')} hint={t('vault.passphraseMin')} id="v-n1"><SecretInput id="v-n1" bind:value={next1} /></Field>
-  <Field label={t('vault.passphraseAgain')} id="v-n2"><SecretInput id="v-n2" bind:value={next2} onenter={savePassphrase} /></Field>
+  <Field label={t('vault.passphrase')} hint={t('vault.passphraseMin')} id="v-n1"
+    error={next1.length > 0 && next1.length < 8 ? t('vault.passphraseMore', { n: 8 - next1.length }) : ''}><SecretInput id="v-n1" bind:value={next1} /></Field>
+  <Field label={t('vault.passphraseAgain')} id="v-n2"
+    error={next2.length >= next1.length && next2.length > 0 && next1 !== next2 ? t('vault.passphraseNoMatch') : ''}><SecretInput id="v-n2" bind:value={next2} onenter={savePassphrase} /></Field>
   <p class="small muted">{t('vault.passphraseWarning')}</p>
   {#if err}<ErrorCard error={err} compact />{/if}
   {#snippet actions()}
     <button class="btn" onclick={() => (passOpen = false)}>{t('common.cancel')}</button>
-    <button class="btn primary" onclick={savePassphrase} disabled={busy || next1.length < 8}>{t('common.save')}</button>
+    <button class="btn primary" onclick={savePassphrase} disabled={busy || next1.length < 8 || next1 !== next2}>{t('common.save')}</button>
   {/snippet}
 </Dialog>
 

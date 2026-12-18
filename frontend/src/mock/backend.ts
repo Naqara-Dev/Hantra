@@ -1,9 +1,10 @@
 // Dev-only fake backend for `npm run dev:mock`. Never bundled in production.
 // Add ?fresh to the URL to start from onboarding, ?fail to make deploys fail,
-// ?theme=light to force the light theme.
+// ?theme=light to force the light theme, ?dockerdown to start with Docker stopped.
 import { Events } from './runtime'
 import { image as validateImage } from '../lib/validate'
 
+let dockerDown = new URLSearchParams(location.search).has('dockerdown')
 const now = Date.now()
 const min = 60_000
 const fresh = new URLSearchParams(location.search).has('fresh')
@@ -261,7 +262,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     else (db.settings as any)[k] = v
   },
   'System.Status': () => ({
-    docker: { installed: true, running: true, clientVersion: '28.5.1', serverVersion: '28.5.1', platform: 'OrbStack', context: 'orbstack', arch: 'arm64' },
+    docker: { installed: true, running: !dockerDown, clientVersion: '28.5.1', serverVersion: '28.5.1', platform: 'OrbStack', context: 'orbstack', arch: 'arm64' },
     kamalImage: db.settings.kamalImage,
     kamalReady: db.kamalReady,
     vault: { ...db.vault, itemCount: vaultEntries().length },
@@ -269,6 +270,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   'System.OpenDocker': async () => {
     await wait(1500)
     mockFixed = true
+    setTimeout(() => (dockerDown = false), 2500)
   },
   'System.PullKamal': async () => {
     for (let i = 0; i <= 12; i++) {

@@ -48,6 +48,24 @@
     if (step === 'kamal' && app.status && !app.status.kamalReady && !pulling && !pullErr && !pull) startPull()
   })
 
+  let opening = $state(false)
+  let openErr = $state<AppError | null>(null)
+  async function openDocker() {
+    opening = true
+    openErr = null
+    try {
+      await System.OpenDocker()
+    } catch (e) {
+      openErr = toAppError(e)
+    } finally {
+      // The check above notices when it is up; keep the spinner a moment.
+      setTimeout(() => (opening = false), 4000)
+    }
+  }
+
+  const passShort = $derived(vaultMode === 'passphrase' && pass1.length > 0 && pass1.length < 8)
+  const passMismatch = $derived(vaultMode === 'passphrase' && pass2.length > 0 && pass1 !== pass2 && pass2.length >= pass1.length)
+
   async function pickLanguage(l: Locale) {
     await app.setSetting('language', l)
   }
@@ -158,10 +176,13 @@
               {#each installLinks[os] as l (l.url)}
                 <a class="btn sm" href={l.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} />{l.label}</a>
               {/each}
+            {:else if !isPortal}
+              <button class="btn sm primary" onclick={openDocker} disabled={opening}>{#if opening}<span class="spin"></span>{/if}{t('ready.fix.openDocker')}</button>
             {/if}
           {/snippet}
         </ErrorCard>
       {/if}
+      {#if openErr && !docker?.running}<ErrorCard error={openErr} compact />{/if}
       <div class="next">
         <button class="btn" onclick={recheck} disabled={checking}>
           {#if checking}<span class="spin"></span>{:else}<Icon name="refresh" size={15} />{/if}{t('docker.recheck')}
@@ -184,14 +205,16 @@
       </div>
       {#if vaultMode === 'passphrase'}
         <div class="grid-2 pass">
-          <label class="stack gap"><span class="small">{t('vault.passphrase')}</span><SecretInput bind:value={pass1} /></label>
-          <label class="stack gap"><span class="small">{t('vault.passphraseAgain')}</span><SecretInput bind:value={pass2} onenter={setupVault} /></label>
+          <label class="stack gap"><span class="small">{t('vault.passphrase')}</span><SecretInput bind:value={pass1} />
+            <span class="small" class:muted={!passShort} class:bad={passShort}>{passShort ? t('vault.passphraseMore', { n: 8 - pass1.length }) : t('vault.passphraseMin')}</span></label>
+          <label class="stack gap"><span class="small">{t('vault.passphraseAgain')}</span><SecretInput bind:value={pass2} onenter={setupVault} />
+            {#if passMismatch}<span class="small bad">{t('vault.passphraseNoMatch')}</span>{/if}</label>
         </div>
         <p class="small muted">{t('vault.passphraseWarning')}</p>
       {/if}
       {#if vaultErr}<ErrorCard error={vaultErr} compact />{/if}
       <div class="next">
-        <button class="btn primary lg" onclick={setupVault} disabled={busy || (vaultMode === 'passphrase' && pass1.length < 8)}>
+        <button class="btn primary lg" onclick={setupVault} disabled={busy || (vaultMode === 'passphrase' && (pass1.length < 8 || pass1 !== pass2))}>
           {#if busy}<span class="spin"></span>{/if}{t('onboard.vault.create')}
         </button>
       </div>
@@ -226,6 +249,7 @@
 </div>
 
 <style>
+  .bad { color: var(--bad); }
   .onboard { height: 100%; display: grid; grid-template-columns: minmax(300px, 0.9fr) 1.3fr; background: var(--bg); position: relative; }
   .drag { position: absolute; inset: 0 0 auto 0; height: 36px; --wails-draggable: drag; }
   aside { padding: 72px 48px 48px; display: flex; flex-direction: column; gap: 16px; background: var(--sunken); border-right: 1px solid var(--line); }

@@ -424,6 +424,8 @@ M = {
 "vault.passphrase": ("Passphrase", "Passphrase"),
 "vault.passphraseAgain": ("Type it again", "Ketik ulang"),
 "vault.currentPassphrase": ("Current passphrase", "Passphrase saat ini"),
+"vault.passphraseMore": ("{n} more characters", "Kurang {n} karakter lagi"),
+"vault.passphraseNoMatch": ("The two passphrases don't match", "Kedua passphrase belum sama"),
 "vault.passphraseMin": ("At least 8 characters. A short sentence works well.", "Minimal 8 karakter. Kalimat pendek juga bagus."),
 "vault.passphraseWarning": ("A forgotten passphrase can't be recovered. Keep it somewhere safe.", "Kalau lupa passphrase, tidak ada cara untuk memulihkannya. Simpan di tempat aman."),
 "vault.passphraseSaved": ("Passphrase saved", "Passphrase tersimpan"),
@@ -484,7 +486,7 @@ M = {
 
 ERR = {
 "DOCKER_NOT_INSTALLED": (("Docker isn't installed on your computer.", "Install Docker Desktop or OrbStack, open it, then check again."), ("Docker belum terpasang di komputermu.", "Pasang Docker Desktop atau OrbStack, buka aplikasinya, lalu cek lagi.")),
-"DOCKER_NOT_RUNNING": (("Docker isn't running on your computer.", "Open Docker Desktop, then click Check again."), ("Docker di komputermu belum berjalan.", "Buka Docker Desktop, lalu klik Cek lagi.")),
+"DOCKER_NOT_RUNNING": (("Docker isn't running on your computer.", "Start Docker Desktop or OrbStack, then try again."), ("Docker di komputermu belum berjalan.", "Nyalakan Docker Desktop atau OrbStack, lalu coba lagi.")),
 "KAMAL_IMAGE_MISSING": (("The deploy engine couldn't be downloaded.", "Check your internet connection and try again."), ("Mesin deploy belum bisa diunduh.", "Cek koneksi internet lalu coba lagi.")),
 "SSH_UNREACHABLE": (("Can't reach the server.", "Check the IP, make sure the server is on and the SSH port is open in its firewall."), ("Server tidak bisa dihubungi.", "Cek IP, pastikan server menyala dan port SSH terbuka di firewall.")),
 "SSH_PASSWORD_REJECTED": (("That password didn't work for {user}.", "Check it in your VPS provider's dashboard. If the provider turned off password login, use the web console option instead."), ("Password untuk {user} tidak cocok.", "Cek di dashboard penyedia VPS kamu. Kalau login dengan password dimatikan, pakai opsi konsol web.")),

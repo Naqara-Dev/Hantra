@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -314,23 +315,58 @@ func Run(ctx context.Context, spec RunSpec) (int, error) {
 // nothing from the user reaches the command line.
 func Open(ctx context.Context) error {
 	st, _ := Check(ctx)
-	app := "Docker"
-	if st != nil && strings.Contains(strings.ToLower(st.Context), "orbstack") {
-		app = "OrbStack"
+	dctx := ""
+	if st != nil {
+		dctx = strings.ToLower(st.Context)
 	}
-	var cmd *exec.Cmd
+	var err error
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.CommandContext(ctx, "open", "-a", app)
+		apps := []string{"Docker", "OrbStack"}
+		if strings.Contains(dctx, "orbstack") {
+			apps = []string{"OrbStack", "Docker"}
+		}
+		if strings.Contains(dctx, "colima") {
+			// Colima has no app; it starts from the command line.
+			return startDetached(ctx, "colima", "start")
+		}
+		for _, app := range apps {
+			if err = run(ctx, "open", "-a", app); err == nil {
+				return nil
+			}
+		}
 	case "windows":
-		cmd = exec.CommandContext(ctx, "cmd", "/c", "start", "", `C:\Program Files\Docker\Docker\Docker Desktop.exe`)
+		pf := os.Getenv("ProgramFiles")
+		if pf == "" {
+			pf = `C:\Program Files`
+		}
+		err = run(ctx, "cmd", "/c", "start", "", filepath.Join(pf, "Docker", "Docker", "Docker Desktop.exe"))
 	default:
-		cmd = exec.CommandContext(ctx, "systemctl", "--user", "start", "docker-desktop")
+		err = run(ctx, "systemctl", "--user", "start", "docker-desktop")
 	}
-	hideWindow(cmd)
-	if err := cmd.Run(); err != nil {
+	if err != nil {
 		return apperr.Wrap(apperr.DockerNotRunning, err)
 	}
+	return nil
+}
+
+func run(ctx context.Context, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	hideWindow(cmd)
+	return cmd.Run()
+}
+
+func startDetached(ctx context.Context, name string, args ...string) error {
+	bin, err := exec.LookPath(name)
+	if err != nil {
+		return apperr.Wrap(apperr.DockerNotRunning, err)
+	}
+	cmd := exec.Command(bin, args...)
+	hideWindow(cmd)
+	if err := cmd.Start(); err != nil {
+		return apperr.Wrap(apperr.DockerNotRunning, err)
+	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }
 
