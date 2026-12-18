@@ -15,3 +15,11 @@ export const Events = {
     handlers.get(name)?.forEach((fn) => fn({ name, data }))
   },
 }
+
+// In a browser a new tab is the right thing; the desktop build opens the
+// system browser instead.
+export const Browser = {
+  OpenURL(url: string | URL) {
+    window.open(url.toString(), '_blank', 'noopener,noreferrer')
+  },
+}
