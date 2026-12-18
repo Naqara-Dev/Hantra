@@ -30,6 +30,32 @@ manager command are left for you to fill in, and the readiness check lists
 them. Keeping the app name lets Hantra take over the app Kamal already runs,
 after you confirm it on the first deploy.
 
+## A server that already runs other things
+
+Hantra reads what else is on the server and lists it on the server page:
+Docker Compose projects, Kamal apps, other containers and the web server with
+the domains it serves. It only looks and never stops or changes any of them.
+
+If nginx, Caddy or Apache already holds ports 80 and 443 for other sites, don't
+stop it. Open the server's Web traffic setting and choose **Behind the server's
+web server**. kamal-proxy then listens on `127.0.0.1:8080`, reachable only from
+the server itself, and your existing sites keep running. After the first
+deploy, copy the block from the project's Configuration into your web server
+and reload it. That is the moment traffic for the domain moves to the app.
+Hantra never edits your web server.
+
+The setting can only change while kamal-proxy isn't running on the server yet,
+since moving it would cut off the apps behind it.
+
+A domain behind Cloudflare's proxy resolves to Cloudflare, not the server.
+Hantra accepts that and reminds you to point Cloudflare at the server.
+
+If the app you move over talks to a database started by Docker Compose, that
+database sits on the Compose network, which the app deployed by Kamal can't
+see. Connect the database container to the `kamal` network
+(`docker network connect kamal <container>`) and use its container name as the
+database host.
+
 ## When something goes wrong
 
 Every failed run shows what happened and what to do next. The most common

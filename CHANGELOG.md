@@ -2,6 +2,17 @@
 
 What changed in each release of Hantra. The newest is on top.
 
+## Unreleased
+
+### Servers that already run other things
+- The server page lists what else runs there: Docker Compose projects, Kamal apps, other containers, and the web server with its domains. Hantra only reads them.
+- New Web traffic setting: run kamal-proxy behind the server's own nginx, Caddy or Apache, on a local port. Existing sites keep running, and the project's Configuration shows the block to add to your web server. Hantra never edits it.
+- The ports check names what holds port 80 or 443. It no longer suggests stopping a web server that still serves sites, and only offers a stop command for one that shows nothing but its welcome page.
+- A domain behind Cloudflare's proxy no longer counts as pointing to the wrong place.
+
+### Adding a server
+- Test connection on the first step shows whether the server answers, how fast, and which SSH server it runs, before anything is set up.
+
 ## 0.1.2 (2026-12-18)
 
 ### Adding a server

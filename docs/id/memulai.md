@@ -29,6 +29,33 @@ password manager dibiarkan kosong untuk kamu isi, dan cek kesiapan akan
 menyebutkannya. Nama app tetap sama, jadi Hantra bisa melanjutkan app yang
 sudah dijalankan Kamal setelah kamu konfirmasi di deploy pertama.
 
+## Server yang sudah berisi app lain
+
+Hantra membaca apa saja yang ada di server dan menampilkannya di halaman
+server: proyek Docker Compose, app Kamal, container lain, dan web server beserta
+domain yang dilayaninya. Hantra hanya melihat, tidak pernah menghentikan atau
+mengubahnya.
+
+Kalau nginx, Caddy, atau Apache sudah memegang port 80 dan 443 untuk situs lain,
+jangan dimatikan. Buka pengaturan Traffic web di halaman server lalu pilih
+**Di belakang web server yang sudah ada**. kamal-proxy akan mendengarkan di
+`127.0.0.1:8080`, hanya bisa dijangkau dari server itu sendiri, dan situs yang
+sudah ada tetap jalan. Setelah deploy pertama, salin blok dari Konfigurasi
+proyek ke web server kamu lalu reload. Saat itulah traffic domain pindah ke app.
+Hantra tidak pernah mengubah web server kamu.
+
+Pengaturan ini hanya bisa diubah selama kamal-proxy belum berjalan di server,
+karena memindahkannya akan memutus app di belakangnya.
+
+Domain yang lewat proxy Cloudflare mengarah ke Cloudflare, bukan ke server.
+Hantra menerimanya dan mengingatkan kamu supaya Cloudflare diarahkan ke server.
+
+Kalau app yang dipindah memakai database yang dijalankan Docker Compose,
+database itu ada di jaringan Compose yang tidak terlihat oleh app dari Kamal.
+Sambungkan container database ke jaringan `kamal`
+(`docker network connect kamal <container>`) lalu pakai nama container-nya
+sebagai host database.
+
 ## Kalau ada masalah
 
 Setiap deploy yang gagal menjelaskan apa yang terjadi dan apa yang perlu
