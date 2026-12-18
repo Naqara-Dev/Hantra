@@ -326,9 +326,34 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   'Servers.List': () => db.servers.map(serverView),
   'Servers.Get': (sid: string) => db.servers.find((s) => s.id === sid) ?? null,
   'Servers.Apps': (sid: string) => db.projects.filter((p) => p.target?.serverId === sid).map((p) => ({ targetId: p.target.id, projectId: p.id, projectName: p.name, domain: p.target.domain, version: p.target.currentVersion })),
+  'Servers.Workloads': async (sid: string) => {
+    await wait(700)
+    if (sid !== 's1') return []
+    return [
+      { kind: 'compose', name: 'shop', detail: '/home/ubuntu/shop', running: 3, total: 4, ports: ['4000', '4001'], domains: [] },
+      { kind: 'container', name: 'metabase', detail: 'metabase:v0.52.4', running: 0, total: 1, ports: [], domains: [] },
+      { kind: 'web', name: 'nginx', detail: '', running: 1, total: 1, ports: [], domains: ['shop.example.com', 'www.shop.example.com'] },
+    ]
+  },
+  'Servers.SetProxyPort': async (sid: string, port: number) => {
+    await wait(600)
+    const srv = db.servers.find((x) => x.id === sid) as any
+    if (new URLSearchParams(location.search).has('proxylocked')) throw appError('PROXY_MODE_LOCKED')
+    srv.proxyPort = port
+    return { ...srv }
+  },
+  'Servers.WebServerBlock': (tid: string, owner: string) => {
+    const p = db.projects.find((x) => x.target?.id === tid)
+    const srv = db.servers.find((x) => x.id === p?.target?.serverId) as any
+    if (!srv?.proxyPort || !p?.target?.domain) return { owner: '', config: '' }
+    const d = p.target.domain, up = `127.0.0.1:${srv.proxyPort}`
+    if (owner === 'caddy') return { owner, config: `${d} {\n\treverse_proxy ${up}\n}\n` }
+    if (owner === 'apache2') return { owner, config: `<VirtualHost *:80>\n    ServerName ${d}\n    ProxyPreserveHost On\n    ProxyPass / http://${up}/ upgrade=websocket\n    ProxyPassReverse / http://${up}/\n</VirtualHost>\n` }
+    return { owner: 'nginx', config: `server {\n    listen 80;\n    listen [::]:80;\n    server_name ${d};\n    # For HTTPS, copy the listen 443 and ssl_certificate lines\n    # from one of your other sites.\n\n    location / {\n        proxy_pass http://${up};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n    }\n}\n` }
+  },
   'Servers.ScanHostKey': async () => {
     await wait(600)
-    return { key: 'ssh-ed25519 AAAA', fingerprint: 'SHA256:7nQe2Lr0yX4pV9cB1mK6sT3wJ8hF5dA2zG0uI7oN4qE', algorithm: 'ssh-ed25519' }
+    return { key: 'ssh-ed25519 AAAA', fingerprint: 'SHA256:7nQe2Lr0yX4pV9cB1mK6sT3wJ8hF5dA2zG0uI7oN4qE', algorithm: 'ssh-ed25519', software: 'OpenSSH_9.6p1 Ubuntu-3ubuntu13.18', latencyMs: 24 }
   },
   'Servers.Create': async (inp: any) => {
     await wait(500)
@@ -481,10 +506,14 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       p?.target?.setupDone ? { key: 'service', state: 'skip', code: '', note: '', fix: '', params: {} }
         : bad ? { key: 'service', state: 'warn', code: 'SERVICE_TAKEN', note: '', fix: '', params: { service: p?.target?.serviceName ?? 'app' } }
         : ok('service', { service: p?.target?.serviceName ?? 'app' }),
-      bad ? { key: 'ports', state: 'fail', code: 'PORT_IN_USE', note: '', fix: '', params: { port: '80' } } : ok('ports'),
+      (() => {
+        const srv = db.servers.find((x) => x.id === p?.target?.serverId) as any
+        if (srv?.proxyPort) return ok('ports', { port: String(srv.proxyPort), owner: 'nginx' }, 'shared')
+        return bad ? { key: 'ports', state: 'fail', code: 'PORT_IN_USE', note: 'webSites', fix: 'shareProxy', params: { port: '80', owner: 'nginx', domains: 'shop.example.com, www.shop.example.com', serverId: srv?.id ?? '' } } : ok('ports')
+      })(),
       bad ? { key: 'disk', state: 'warn', code: '', note: 'diskLow', fix: 'prune', params: { free: '1480' } } : ok('disk', { free: '51234' }),
       p?.target?.setupDone ? ok('proxy') : ok('proxy', {}, 'willInstall'),
-      p?.target?.domain ? ok('dns', { domain: p.target.domain }) : { key: 'dns', state: 'skip', code: '', note: '', fix: '', params: {} },
+      p?.target?.domain ? ok('dns', { domain: p.target.domain }, bad ? 'behindCloudflare' : '') : { key: 'dns', state: 'skip', code: '', note: '', fix: '', params: {} },
     ]
     return { ready: !checks.some((c) => c.state === 'fail'), checks, checkedAt: Date.now() }
   },

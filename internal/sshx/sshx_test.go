@@ -126,3 +126,14 @@ func TestParseListen(t *testing.T) {
 		}
 	}
 }
+
+func TestBannerSoftware(t *testing.T) {
+	b := &bannerConn{buf: []byte("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5\r\n\x00\x00")}
+	if got := b.software(); got != "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5" {
+		t.Fatalf("%q", got)
+	}
+	b = &bannerConn{buf: []byte("hello\nSSH-2.0-dropbear_2022.83\x1b[31m\r\n")}
+	if got := b.software(); got != "dropbear_2022.83[31m" {
+		t.Fatalf("%q", got)
+	}
+}

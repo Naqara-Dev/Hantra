@@ -40,6 +40,53 @@ type HostKeyInfo struct {
 	Key         string `json:"key"`
 	Fingerprint string `json:"fingerprint"`
 	Algorithm   string `json:"algorithm"`
+	// Software is what the SSH server calls itself, such as
+	// "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5". LatencyMs is the time to connect.
+	Software  string `json:"software"`
+	LatencyMs int    `json:"latencyMs"`
+}
+
+// bannerConn keeps the first line the server sends: its SSH version.
+type bannerConn struct {
+	net.Conn
+	buf  []byte
+	done bool
+}
+
+func (b *bannerConn) Read(p []byte) (int, error) {
+	n, err := b.Conn.Read(p)
+	if !b.done && n > 0 {
+		b.buf = append(b.buf, p[:n]...)
+		if i := bytes.IndexByte(b.buf, '\n'); i >= 0 || len(b.buf) > 512 {
+			b.done = true
+		}
+	}
+	return n, err
+}
+
+// software returns the version line without the protocol prefix, kept to
+// plain printable text since it is shown as is.
+func (b *bannerConn) software() string {
+	for _, line := range strings.Split(string(b.buf), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "SSH-") {
+			continue
+		}
+		if _, rest, ok := strings.Cut(strings.TrimPrefix(line, "SSH-"), "-"); ok {
+			line = rest
+		}
+		line = strings.Map(func(r rune) rune {
+			if r < 0x20 || r > 0x7e {
+				return -1
+			}
+			return r
+		}, line)
+		if len(line) > 80 {
+			line = line[:80]
+		}
+		return line
+	}
+	return ""
 }
 
 var errScanDone = errors.New("scan done")
@@ -55,13 +102,17 @@ func ScanHostKey(ctx context.Context, host string, port int) (*HostKeyInfo, erro
 		},
 		Timeout: 10 * time.Second,
 	}
-	conn, err := dialTCP(ctx, Target{Host: host, Port: port}.addr())
+	start := time.Now()
+	raw, err := dialTCP(ctx, Target{Host: host, Port: port}.addr())
 	if err != nil {
 		return nil, err
 	}
+	latency := int(time.Since(start).Milliseconds())
+	conn := &bannerConn{Conn: raw}
 	defer conn.Close()
 	_, _, _, err = ssh.NewClientConn(conn, Target{Host: host, Port: port}.addr(), cfg)
 	if info != nil {
+		info.Software, info.LatencyMs = conn.software(), latency
 		return info, nil
 	}
 	return nil, classify(err, host)

@@ -58,9 +58,33 @@
     }
   }
 
+  // "Test connection" on the first step: reaches the SSH server without
+  // logging in. The answer is reused as long as the address stays the same.
+  let probe = $state<HostKeyInfo | null>(null)
+  let probedFor = $state('')
+  let probing = $state(false)
+  let probeErr = $state<AppError | null>(null)
+  const addrKey = $derived(`${host.trim()}:${Number(port)}`)
+
+  async function testConn() {
+    touched = true
+    if (!connectOk) return
+    probing = true
+    probe = null
+    probeErr = null
+    try {
+      probe = await Servers.ScanHostKey(host.trim(), Number(port))
+      probedFor = addrKey
+    } catch (e) {
+      probeErr = toAppError(e)
+    } finally {
+      probing = false
+    }
+  }
+
   const scan = () =>
     run(async () => {
-      hostKey = await Servers.ScanHostKey(host.trim(), Number(port))
+      hostKey = probe && probedFor === addrKey ? probe : await Servers.ScanHostKey(host.trim(), Number(port))
       step = 'identity'
     })
 
@@ -149,10 +173,19 @@
         </Field>
       </div>
       {#if err && !onField(err, 'name', 'host', 'port', 'user')}<ErrorCard error={err} compact />{/if}
+      {#if probe && probedFor === addrKey}
+        <div class="note reach" role="status"><Icon name="circle-check" size={16} /><span>{probe.software ? t('addServer.testOk', { ms: probe.latencyMs, software: probe.software }) : t('addServer.testOkPlain', { ms: probe.latencyMs })}</span></div>
+      {:else if probeErr}
+        <ErrorCard error={probeErr} compact />
+      {/if}
       {#if user.trim() && user.trim() !== 'root' && !userIssue}
         <div class="note warn"><Icon name="info" size={16} /><span>{t('addServer.nonRoot')}</span></div>
       {/if}
-      <div class="row foot"><span class="spacer"></span><button class="btn primary" disabled={!host.trim() || (touched && !connectOk)} onclick={next}>{t('common.continue')}</button></div>
+      <div class="row foot">
+        <button class="btn" disabled={!host.trim() || probing} onclick={testConn}>{#if probing}<span class="spin"></span>{/if}{t('addServer.test')}</button>
+        <span class="spacer"></span>
+        <button class="btn primary" disabled={!host.trim() || (touched && !connectOk)} onclick={next}>{t('common.continue')}</button>
+      </div>
     </div>
 
   {:else if step === 'access'}
@@ -238,6 +271,7 @@
 </div>
 
 <style>
+  .reach :global(svg) { color: var(--ok); }
   .narrow { max-width: 760px; }
   .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .choice { text-align: left; padding: 16px 18px; border-radius: var(--r-lg); border: 1.5px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }

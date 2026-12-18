@@ -3,5 +3,6 @@
 
 export type {
     HostKeyInfo,
-    LocalKey
+    LocalKey,
+    Workload
 } from "./models.js";

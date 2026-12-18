@@ -8,6 +8,13 @@ export interface HostKeyInfo {
     "key": string;
     "fingerprint": string;
     "algorithm": string;
+
+    /**
+     * Software is what the SSH server calls itself, such as
+     * "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5". LatencyMs is the time to connect.
+     */
+    "software": string;
+    "latencyMs": number;
 }
 
 /**
@@ -23,4 +30,26 @@ export interface LocalKey {
      */
     "type": string;
     "encrypted": boolean;
+}
+
+/**
+ * Workload is something running on a server that Hantra did not deploy:
+ * a Docker Compose project, a Kamal app, a lone container or a web server
+ * on the host. Hantra only reads these and never touches them.
+ */
+export interface Workload {
+    /**
+     * compose | kamal | container | web
+     */
+    "kind": string;
+    "name": string;
+
+    /**
+     * folder, image or service
+     */
+    "detail": string;
+    "running": number;
+    "total": number;
+    "ports": string[] | null;
+    "domains": string[] | null;
 }
