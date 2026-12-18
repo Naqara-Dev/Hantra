@@ -199,3 +199,14 @@ func TestReadOnlyFolder(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestTrimNotes(t *testing.T) {
+	body := "## What's new\r\n\r\n### Adding a project\r\n- Type a path.\r\n\r\n### Install\r\n\r\n```sh\r\ncurl … | sh\r\n```\r\n\r\n**Full Changelog**: https://x"
+	if got := trimNotes(body); got != "### Adding a project\n- Type a path." {
+		t.Errorf("got %q", got)
+	}
+	// Notes made before CHANGELOG.md: only install steps, so nothing to show.
+	if got := trimNotes("### Install\n\ncurl\n\n**Full Changelog**: https://x"); got != "" {
+		t.Errorf("got %q", got)
+	}
+}

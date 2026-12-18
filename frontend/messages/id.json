@@ -826,6 +826,7 @@
   "update.openRelease": "Lihat rilisnya",
   "update.restarting": "Membuka versi baru",
   "update.see": "Lihat yang baru",
+  "update.seeChanges": "Lihat perubahannya di halaman rilis",
   "update.settingsTitle": "Pembaruan",
   "update.skip": "Lewati versi ini",
   "update.statusAvailable": "Versi {version} sudah tersedia.",

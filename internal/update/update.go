@@ -89,9 +89,23 @@ func Latest(ctx context.Context, userAgent string) (*Release, error) {
 // ErrNoRelease means there is nothing published to update to.
 var ErrNoRelease = errors.New("no release")
 
-// trimNotes keeps release notes short enough to show in a dialog.
+// trimNotes keeps the "What's new" part of the release notes, short
+// enough for a dialog. Install steps and the changelog link are for the
+// release page, not for someone who is about to update.
 func trimNotes(s string) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "### Install" || t == "## Install" || strings.HasPrefix(t, "**Full Changelog**") {
+			break
+		}
+		if strings.EqualFold(t, "## What's new") {
+			continue
+		}
+		out = append(out, line)
+	}
+	s = strings.TrimSpace(strings.Join(out, "\n"))
 	if r := []rune(s); len(r) > 2000 {
 		s = string(r[:2000]) + "…"
 	}

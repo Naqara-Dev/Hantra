@@ -694,6 +694,7 @@ M.update({
 "update.restarting": ("Opening the new version", "Membuka versi baru"),
 "update.onHost": ("Update on the computer that runs Hantra.", "Update dari komputer yang menjalankan Hantra."),
 "update.manual": ("This copy was installed with a package manager. Update it with:", "Hantra ini dipasang lewat package manager. Update dengan:"),
+"update.seeChanges": ("See what changed on the release page", "Lihat perubahannya di halaman rilis"),
 "update.skip": ("Skip this version", "Lewati versi ini"),
 "update.later": ("Later", "Nanti"),
 "update.install": ("Update and restart", "Update dan buka ulang"),

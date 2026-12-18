@@ -826,6 +826,7 @@
   "update.openRelease": "See the release",
   "update.restarting": "Opening the new version",
   "update.see": "See what's new",
+  "update.seeChanges": "See what changed on the release page",
   "update.settingsTitle": "Updates",
   "update.skip": "Skip this version",
   "update.statusAvailable": "Version {version} is available.",

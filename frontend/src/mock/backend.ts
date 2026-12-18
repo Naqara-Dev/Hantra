@@ -116,7 +116,7 @@ let mockFixed = false
 const upd = {
   current: '0.1.0', latest: new URLSearchParams(location.search).has('update') ? '0.2.0' : '0.1.0', checkedAt: Date.now(),
   url: 'https://github.com/Naqara-Dev/Hantra/releases/tag/v0.2.0', auto: true, skipped: '', canApply: true, command: '', errorCode: '',
-  notes: 'Faster first deploys on slow connections.\nRoll back from the History page in one click.\nFixes the app log stream on some servers.',
+  notes: '### Adding a project\n- Type the project folder\'s path with completion, or pick one of the recent projects Hantra finds on your computer.\n- Already using Kamal? The env vars, secrets, app name and server from your **config/deploy.yml** come along.\n\n### Env and secrets\n- The `.env` files in the project folder can be imported with one click.\n- A new readiness check lists the secrets that still have no value.',
 }
 const updStatus = () => ({ ...upd, available: upd.latest !== upd.current })
 const mcp = { level: new URLSearchParams(location.search).has('mcp') ? 'deploy' : 'off', confirm: true }

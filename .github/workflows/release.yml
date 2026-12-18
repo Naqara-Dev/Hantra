@@ -293,7 +293,17 @@ jobs:
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.meta.outputs.prerelease }}
         run: |
-          cat > notes.md <<'NOTES'
+          # The release starts with this version's section of CHANGELOG.md;
+          # the app shows that part in its update dialog.
+          awk -v v="${TAG#v}" '
+            $0 ~ "^## " { if (found) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > changes.md
+          : > notes.md
+          if [ -s changes.md ]; then
+            { echo "## What's new"; cat changes.md; echo; } >> notes.md
+          fi
+          cat >> notes.md <<'NOTES'
           ### Install
 
           macOS and Linux:
